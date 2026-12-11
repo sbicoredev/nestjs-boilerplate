@@ -25,7 +25,7 @@ migration-show:
 	pnpm run migration:show
 
 docker-up:
-	docker compose --env-file .env.docker -f docker-compose.yaml up -d
+	docker compose -f docker-compose.yaml up -d
 
 docker-down:
-	docker compose --env-file .env.docker -f docker-compose.yaml down
+	docker compose -f docker-compose.yaml down
