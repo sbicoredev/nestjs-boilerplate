@@ -6,13 +6,13 @@ on:
     branches: [ main ]
 
 env:
-  NODE_VERSION: "24.18.0"
-  PNPM_VERSION: "11.13.1"
+  NODE_VERSION: "26.14.0"
+  PNPM_VERSION: "12.28.0"
 
 jobs:
   lint-typecheck-unit:
     name: Lint, typecheck & unit tests
-    runs-on: ubuntu:24.04
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
@@ -45,7 +45,7 @@ jobs:
 
   e2e:
     name: E2E tests
-    runs-on: ubuntu:24.04
+    runs-on: ubuntu-latest
     services:
       postgres:
         image: postgres:18.4-alpine

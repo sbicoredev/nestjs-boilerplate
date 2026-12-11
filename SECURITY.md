@@ -15,7 +15,7 @@ issue.
 
 `app.set('trust proxy', ...)` in `main.ts` is driven entirely by
 `APP_TRUST_PROXY` — it is never hardcoded to `true`. Setting it to `true`
-blindly would make Express trust the `X-Forwarded-For` header from *any*
+blindly would make Express trust the `X-Forwarded-For` header from _any_
 client, which lets a caller spoof its own source IP and defeat IP-based rate
 limiting.
 

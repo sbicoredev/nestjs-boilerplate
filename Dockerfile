@@ -2,15 +2,16 @@
 # This Dockerfile uses Node.js 24.13.0-slim, which was the latest LTS
 # version at the time of writing. To ensure security and compatibility,
 # regularly update the NODE_VERSION ARG to the latest LTS version.
-ARG NODE_VERSION=24.18.0-slim
+ARG NODE_VERSION=26.14.0
+ARG PNPM_VERSION=12.28.0
 
 # ---------------------------------------------------------------------------
-# Base: shared setup for all stages (pnpm via corepack, matches package.json
+# Base: shared setup for all stages (pnpm, matches package.json
 # "engines" pin). Kept separate from the other stages so the pnpm store
 # cache mounted below is reused across build and prod-deps installs.
 # ---------------------------------------------------------------------------
-FROM node:${NODE_VERSION} AS base
-RUN corepack enable && corepack prepare pnpm@11 --activate
+FROM node:${NODE_VERSION}-trixie-slim AS base
+RUN npm install --global "pnpm@${PNPM_VERSION}"
 WORKDIR /app
 
 # ---------------------------------------------------------------------------
@@ -36,7 +37,17 @@ RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
 # ---------------------------------------------------------------------------
 # production: minimal production image. No pnpm, no source, no dev deps.
 # ---------------------------------------------------------------------------
-FROM node:${NODE_VERSION} AS production
+FROM node:${NODE_VERSION}-trixie-slim AS production
+
+# Not pinned: a Debian revision disappears from the mirror at the next point release,
+# and the base image tag is the pin.
+# `upgrade` takes the Debian security updates that came out after the base image was built
+# It upgrades packages that are already installed and adds none.
+RUN apt-get update \
+    && apt-get upgrade --yes \
+    && apt-get install --yes --no-install-recommends tini \
+    && rm -rf /var/lib/apt/lists/* /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
+
 WORKDIR /app
 
 ENV NODE_ENV=production

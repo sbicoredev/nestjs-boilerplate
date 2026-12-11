@@ -46,7 +46,7 @@ ship out of the box:
 - **`todo/`** — a reference CRUD module. Not a real feature — it exists to
   show the pattern (entity → DTOs → service → controller → module, with
   cache invalidation wired in) that [Adding a Feature
-  Module](./adding-a-feature-module.md) walks through. Copy it, don't
+Module](./adding-a-feature-module.md) walks through. Copy it, don't
   extend it.
 
 ### `common/`

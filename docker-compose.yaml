@@ -1,62 +1,60 @@
 services:
   postgres:
-    container_name: ${APP_PREFIX}-db
-    image: postgres:18.4-alpine
+    container_name: ${APP_PREFIX:-nestjs-boilerplate}-db
+    image: postgres:18.7-alpine
     shm_size: 128mb
     environment:
-      POSTGRES_USER: ${DB_USER}
-      POSTGRES_DB: ${DB_NAME}
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_DB: ${DB_NAME:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
     volumes:
       - postgres-data:/var/lib/postgresql
     healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}" ]
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-postgres}",
+        ]
       interval: 10s
       timeout: 5s
       retries: 3
       start_period: 5s
     restart: unless-stopped
     ports:
-      - ${DB_PORT}:5432
+      - ${DB_PORT:-5432}:5432
     networks:
       - backend
 
-  redis:
-    container_name: ${APP_PREFIX}-redis
-    image: redis:8.8-alpine
-    environment:
-      REDIS_ARGS: "--requirepass ${REDIS_PASSWORD}"
-    volumes:
-      - redis-data:/data
+  valkey:
+    container_name: ${APP_PREFIX:-nestjs-boilerplate}-valkey
+    image: valkey/valkey:9.2.0-alpine
     healthcheck:
-      test: [ "CMD", "redis-cli", "--raw", "incr", "ping" ]
+      test: [ "CMD-SHELL", "valkey-cli ping | grep -q PONG || exit 1" ]
       interval: 10s
       timeout: 5s
       retries: 3
       start_period: 5s
     restart: unless-stopped
     ports:
-      - ${REDIS_PORT}:6379
+      - ${REDIS_PORT:-6379}:6379
     networks:
       - backend
 
-  redis-insight:
-    container_name: ${APP_PREFIX}-redis-insight
-    image: redis/redisinsight:3.6
-    depends_on:
-      - redis
-    volumes:
-      - redisinsight-data:/data
-    restart: unless-stopped
-    ports:
-      - ${REDIS_INSIGHT_PORT}:5540
-    networks:
-      - backend
+  # redis-insight:
+  #   container_name: ${APP_PREFIX:-nestjs-boilerplate}-redis-insight
+  #   image: redis/redisinsight:3.6
+  #   depends_on:
+  #     - redis
+  #   restart: unless-stopped
+  #   ports:
+  #     - ${REDIS_INSIGHT_PORT:-5540}:5540
+  #   networks:
+  #     - backend
 
   mailpit:
     image: axllent/mailpit:v1.30
     restart: unless-stopped
-    container_name: ${APP_PREFIX}-mail
+    container_name: ${APP_PREFIX:-nestjs-boilerplate}-mail
     ports:
       - 8025:8025
       - 1025:1025
@@ -64,7 +62,7 @@ services:
       - backend
 
   # otel-lgtm:
-  #   container_name: ${APP_PREFIX}-otel-lgtm
+  #   container_name: ${APP_PREFIX:-nestjs-boilerplate}-otel-lgtm
   #   image: grafana/otel-lgtm:0.29.1
   #   environment:
   #     LGTM_MODES: local
@@ -88,8 +86,6 @@ services:
 
 volumes:
   postgres-data:
-  redis-data:
-  redisinsight-data:
   otel-lgtm-data:
 
 networks:

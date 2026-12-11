@@ -49,14 +49,14 @@ stay plain `application/json` as returned by your controller.
 Registered as `APP_FILTER` providers in `app.module.ts`:
 
 - **`GlobalExceptionFilter`** (`@Catch()`, no argument — catches
-   everything else) — the fallback. For any `HttpException`, uses its
-   real status/message as `detail`, and the standard HTTP reason phrase
-   (`node:http`'s `STATUS_CODES`) as `title`. For anything else (an
-   unexpected thrown error), returns a generic `500` /
-   `"Internal server error"` rather than leaking internal error details
-   (stack traces, library error messages) to the client. The actual
-   exception is always logged server-side either way (except for
-   `/favicon.ico` noise).
+  everything else) — the fallback. For any `HttpException`, uses its
+  real status/message as `detail`, and the standard HTTP reason phrase
+  (`node:http`'s `STATUS_CODES`) as `title`. For anything else (an
+  unexpected thrown error), returns a generic `500` /
+  `"Internal server error"` rather than leaking internal error details
+  (stack traces, library error messages) to the client. The actual
+  exception is always logged server-side either way (except for
+  `/favicon.ico` noise).
 
 ## Throwing errors in your own code
 
