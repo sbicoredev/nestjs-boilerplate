@@ -24,14 +24,6 @@ export function resolveTransport(
         );
       }
       return `smtps://apikey:${encodeURIComponent(emailConfigs.sendgridApiKey)}@smtp.sendgrid.net:465`;
-    case "ses":
-      // Not implemented — SES needs the AWS SDK and an API-based
-      // transport, not an SMTP URL, which is a materially bigger
-      // addition than this starter's email module currently covers.
-      throw new Error(
-        "EMAIL_PROVIDER=ses is not implemented in this starter yet. " +
-          "Use 'smtp' or 'sendgrid', or add AWS SES SDK integration here."
-      );
     default:
       throw new Error(`Unknown EMAIL_PROVIDER: ${emailConfigs.provider}`);
   }

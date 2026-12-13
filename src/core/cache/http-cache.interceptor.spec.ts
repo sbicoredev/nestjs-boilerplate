@@ -1,90 +1,115 @@
 import "reflect-metadata";
 
-import { ExecutionContext } from "@nestjs/common";
-import { HttpAdapterHost, Reflector } from "@nestjs/core";
-import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
+import type { ExecutionContext } from "@nestjs/common";
+import type { ConfigService } from "@nestjs/config";
+import { Reflector } from "@nestjs/core";
+import { describe, expect, it } from "vitest";
+
+import { HttpCache } from "~/common/decorators/http-cache.decorator.js";
+import type { Configurations } from "~/common/types.js";
 
 import { HttpCacheInterceptor } from "./http-cache.interceptor.js";
 
-describe("HttpCacheInterceptor", () => {
-  let reflector: { get: Mock };
-  let interceptor: HttpCacheInterceptor;
-  let context: ExecutionContext;
+class PlainController {
+  handler() {
+    return "ok";
+  }
+}
 
-  const handlerRef = {};
-  const classRef = {};
+@HttpCache(30)
+class CachedController {
+  handler() {
+    return "ok";
+  }
+}
 
-  beforeEach(() => {
-    reflector = { get: vi.fn() };
-    interceptor = new HttpCacheInterceptor(
-      {} as never,
-      reflector as unknown as Reflector
-    );
-    // The base CacheInterceptor's httpAdapterHost is @Optional() and only
-    // needed by the super.trackBy() fallback path.
-    (
-      interceptor as unknown as { httpAdapterHost: HttpAdapterHost }
-    ).httpAdapterHost = {
-      httpAdapter: {
-        getRequestMethod: () => "GET",
-        getRequestUrl: (req: { url: string }) => req.url,
-      },
-    } as unknown as HttpAdapterHost;
-
-    context = {
-      getHandler: () => handlerRef,
-      getClass: () => classRef,
-      getArgByIndex: () => ({ method: "GET", url: "/api/todos" }),
-      switchToHttp: () => ({
-        getRequest: () => ({ method: "GET", url: "/api/todos" }),
-      }),
-    } as unknown as ExecutionContext;
-  });
-
-  function trackBy() {
-    return (
-      interceptor as unknown as {
-        trackBy: (ctx: ExecutionContext) => unknown;
-      }
-    ).trackBy(context);
+class MixedController {
+  @HttpCache(5, { varyHeaders: ["Accept-Language"] })
+  cached() {
+    return "ok";
   }
 
-  it("returns undefined (skips caching) when @SkipCache() is set on the handler", () => {
-    reflector.get.mockImplementation((_key: string, target: unknown) =>
-      target === context.getHandler() ? true : undefined
-    );
+  uncached() {
+    return "ok";
+  }
+}
 
-    expect(trackBy()).toBeUndefined();
+function build() {
+  const configService = {
+    get: () => "nestjs-app",
+  } as unknown as ConfigService<Configurations>;
+  const interceptor = new HttpCacheInterceptor(
+    {} as never,
+    new Reflector(),
+    configService
+  );
+  return (
+    controller: new () => object,
+    method: string,
+    request: Record<string, unknown>
+  ) => {
+    const context = {
+      getHandler: () =>
+        (controller.prototype as Record<string, () => unknown>)[method],
+      getClass: () => controller,
+      switchToHttp: () => ({ getRequest: () => request }),
+    } as unknown as ExecutionContext;
+    return (
+      interceptor as unknown as {
+        trackBy: (ctx: ExecutionContext) => string | undefined;
+      }
+    ).trackBy(context);
+  };
+}
+
+describe("HttpCacheInterceptor (opt-in)", () => {
+  const trackBy = build();
+  const get = { method: "GET", originalUrl: "/api/things?page=2" };
+
+  it("caches nothing unless @HttpCache() is present", () => {
+    expect(trackBy(PlainController, "handler", get)).toBeUndefined();
+    expect(trackBy(MixedController, "uncached", get)).toBeUndefined();
   });
 
-  it("returns undefined (skips caching) when @SkipCache() is set on the class", () => {
-    reflector.get.mockImplementation((_key: string, target: unknown) =>
-      target === context.getClass() ? true : undefined
-    );
-
-    expect(trackBy()).toBeUndefined();
-  });
-
-  it("checks the handler before falling back to the class", () => {
-    reflector.get.mockReturnValueOnce(undefined).mockReturnValueOnce(true);
-
-    trackBy();
-
-    expect(reflector.get).toHaveBeenNthCalledWith(
-      1,
-      expect.any(String),
-      context.getHandler()
-    );
-    expect(reflector.get).toHaveBeenNthCalledWith(
-      2,
-      expect.any(String),
-      context.getClass()
+  it("builds the key from prefix + method + url + anonymous marker", () => {
+    expect(trackBy(CachedController, "handler", get)).toBe(
+      "nestjs-app:http:GET:/api/things?page=2:anon"
     );
   });
 
-  it("falls back to the default URL-based key when @SkipCache() isn't set anywhere", () => {
-    reflector.get.mockReturnValue(undefined);
+  it("keys per user so responses are never shared between users", () => {
+    const alice = trackBy(CachedController, "handler", {
+      ...get,
+      user: { id: "alice" },
+    });
+    const bob = trackBy(CachedController, "handler", {
+      ...get,
+      user: { id: "bob" },
+    });
+    expect(alice).toBe("nestjs-app:http:GET:/api/things?page=2:alice");
+    expect(bob).not.toBe(alice);
+  });
 
-    expect(trackBy()).toBe("/api/todos");
+  it("includes varyHeaders values in the key", () => {
+    const en = trackBy(MixedController, "cached", {
+      ...get,
+      headers: { "accept-language": "en" },
+    });
+    const fr = trackBy(MixedController, "cached", {
+      ...get,
+      headers: { "accept-language": "fr" },
+    });
+    expect(en).toContain("accept-language=en");
+    expect(fr).toContain("accept-language=fr");
+    expect(en).not.toBe(fr);
+  });
+
+  it("never caches non-GET requests, even when decorated", () => {
+    expect(
+      trackBy(CachedController, "handler", {
+        method: "POST",
+        originalUrl: "/x",
+      })
+    ).toBeUndefined();
   });
 });

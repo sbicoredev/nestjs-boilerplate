@@ -45,6 +45,13 @@ collisions on a shared Redis instance.
   TTL, capping the staleness window to the L1 TTL rather than eliminating
   it.
 
+## Update (2026-12-12)
+
+The cache is an optimisation, never a dependency: `CacheService` fails open when Redis is
+unavailable ([ADR-0007](./0007-fail-open-redis-dependencies.md)), and HTTP response
+caching is opt-in ([ADR-0009](./0009-opt-in-http-cache.md)). `@keyv/redis` must stay on
+5.x because `cache-manager` 7 is built on Keyv 5.
+
 ## Revisit when
 
 If a caching bug traces back to L1/L2 staleness divergence across

@@ -11,8 +11,8 @@ See [Getting started](./docs/getting-started.md) for local setup
 
 ## Workflow
 
-1. **Branch from `main`.** Branch names must match `<type>/<description>`,
-   enforced by a pre-commit hook:
+1. **Branch from `main`.** Branch names must be `main` or `<type>/<description>`
+   (letters, digits and hyphens, starting with a letter), enforced by a pre-commit hook:
 
    ```text
    feature/user-authentication
@@ -38,16 +38,18 @@ See [Getting started](./docs/getting-started.md) for local setup
    docs(readme): fix lint script name
    ```
 
-   `lint-staged` runs Biome/Ultracite (and markdownlint for `.md` files)
-   automatically on staged files at commit time — fix anything it flags
-   before committing.
+   `lint-staged` runs Biome/Ultracite automatically on staged files at commit time
+   (fix anything it flags before committing), and a `pre-push` hook runs the type-check
+   and the unit tests. `make check` runs lint, type-check and unit tests on demand.
 
 4. **Open a pull request against `main`.** Fill out the PR template — it
-   maps directly to what CI checks. CI runs `pnpm audit`, lint, docs lint,
-   typecheck, unit tests, e2e tests against real Postgres/Redis service
-   containers, and CodeQL static analysis (see
-   [`docs/testing.md`](./docs/testing.md)). All checks must pass before
-   merge.
+   maps directly to what CI checks. CI checks that the Node/pnpm pins agree, then runs
+   lint, typecheck, unit tests with coverage thresholds, the build, `pnpm audit`, e2e
+   tests against real Postgres/Valkey service containers, the migration drift check, a
+   Docker image build and smoke test, and CodeQL (see
+   [`docs/testing.md`](./docs/testing.md)). `make ci` reproduces everything except the
+   Docker and CodeQL jobs locally. All checks must pass before merge. If you change an
+   entity, include the migration (`make migration-gen NAME=...`).
 
 ## Architecture decisions
 

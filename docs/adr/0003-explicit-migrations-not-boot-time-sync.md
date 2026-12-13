@@ -1,7 +1,7 @@
 # ADR 0003: Explicit migrations, never `synchronize` or auto-run at boot
 
 - **Status**: Accepted
-- **Date**: 2026-01-01 (retroactively documented from existing code)
+- **Date**: 2026-01-01 (retroactively documented from existing code); updated 2026-12-12 for the migration move and the drift check
 
 ## Context
 
@@ -13,14 +13,19 @@ app can start concurrently, or once schema changes need review.
 
 ## Decision
 
-- `synchronize` is force-disabled outside `development`
-  (`environment !== "production" && dbCfg.sync` — note this only enables
-  it in `development`, and even there only when `DB_SYNC=true`), and the
-  standalone migration `DataSource` used by the CLI never enables it at
-  all (`synchronize: false`, hardcoded).
-- `migrationsRun: false` in `DatabaseModule` — the running app never
-  applies migrations itself. They're run explicitly via
-  `pnpm run migration:run`, as a distinct deploy step.
+- `synchronize` defaults to `false` (`DB_SYNC=false`) and is forced off in `production`
+  (`environment !== "production" && dbCfg.sync`); the standalone migration `DataSource`
+  never enables it (`synchronize: false`, hardcoded).
+- `migrationsRun: false` in `DatabaseModule`, and the app registers **no** migrations at
+  all — the running app never applies migrations itself. They are run explicitly, as a
+  distinct deploy step: `pnpm run migration:run` from sources (tsx), or
+  `node node_modules/typeorm/cli.js -d dist/core/database/data-source.js migration:run`
+  (`pnpm run migration:run:prod`) from the production image, which has no tsx or pnpm.
+- Migrations live in `src/database/migrations/` (moved from a top-level `database/`
+  directory), so the compiled `dist/database/migrations/` mirrors `src/database/` and
+  `data-source.ts` finds entities and migrations relative to itself, from either tree.
+- CI applies all migrations to an empty database, runs `migration:check` (exits non-zero
+  when entities and migrations have drifted) and reverts and re-applies the latest one.
 
 ## Alternatives considered
 

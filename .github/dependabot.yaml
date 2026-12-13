@@ -5,6 +5,13 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 10
+    ignore:
+      # cache-manager 7 is built on Keyv 5. @keyv/redis 6 pulls in Keyv 6,
+      # which silently breaks cache-manager's wrap() (it never hits the
+      # cache). Lift this once cache-manager supports Keyv 6; the
+      # test/cache.e2e-spec.ts suite will tell you if it does.
+      - dependency-name: "@keyv/redis"
+        update-types: [ "version-update:semver-major" ]
     groups:
       nestjs:
         patterns:
@@ -22,6 +29,11 @@ updates:
       interval: "weekly"
 
   - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+
+  - package-ecosystem: "docker-compose"
     directory: "/"
     schedule:
       interval: "weekly"

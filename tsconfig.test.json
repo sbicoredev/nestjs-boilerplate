@@ -1,0 +1,13 @@
+{
+  // Type-checks everything `pnpm typecheck` should cover: the sources AND the
+  // e2e tests / vitest configs, which the main tsconfig.json (src only) skips.
+  // Not used for building.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "noEmit": true,
+    "incremental": false
+  },
+  "include": ["src", "test", "vitest.config.ts", "vitest.config.e2e.ts"],
+  "exclude": ["dist", "node_modules"]
+}

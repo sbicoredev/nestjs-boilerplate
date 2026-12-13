@@ -5,6 +5,13 @@ import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
 import { EmailService } from "./email.service.js";
 
+const CONTEXT = {
+  name: "Ada",
+  appName: "Boilerplate",
+  actionUrl: "https://example.com/verify?token=abc",
+  expiresIn: "24 hours",
+};
+
 describe("EmailService", () => {
   let service: EmailService;
   let mailerService: { sendMail: Mock };
@@ -34,29 +41,15 @@ describe("EmailService", () => {
       to: "user@example.com",
       subject: "Verify your email",
       template: "verify-email",
-      context: { name: "Ada", actionUrl: "https://example.com/verify" },
+      context: CONTEXT,
     });
 
     expect(mailerService.sendMail).toHaveBeenCalledWith({
       to: "user@example.com",
       subject: "Verify your email",
       template: "verify-email",
-      context: { name: "Ada", actionUrl: "https://example.com/verify" },
+      context: CONTEXT,
     });
-  });
-
-  it("defaults context to an empty object when not provided", async () => {
-    mailerService.sendMail.mockResolvedValue(undefined);
-
-    await service.send({
-      to: "user@example.com",
-      subject: "Reset your password",
-      template: "reset-password",
-    });
-
-    expect(mailerService.sendMail).toHaveBeenCalledWith(
-      expect.objectContaining({ context: {} })
-    );
   });
 
   it("logs and re-throws when the underlying transport fails", async () => {
@@ -68,6 +61,7 @@ describe("EmailService", () => {
         to: "user@example.com",
         subject: "Verify your email",
         template: "verify-email",
+        context: CONTEXT,
       })
     ).rejects.toThrow("connection refused");
   });

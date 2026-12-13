@@ -7,40 +7,34 @@ import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
 import { CacheService } from "~/core/cache/cache.service.js";
 
+import { ListTodosQueryDto } from "./dto/list-todos-query.dto.js";
 import { Todo } from "./entities/todo.entity.js";
 import { TodoService } from "./todo.service.js";
+
+const OWNER = "owner-1";
 
 describe("TodoService", () => {
   let service: TodoService;
   let todoRepository: {
     create: Mock;
     save: Mock;
-    find: Mock;
+    findAndCount: Mock;
     findOneBy: Mock;
-    update: Mock;
-    delete: Mock;
+    softRemove: Mock;
   };
-  let cacheService: {
-    get: Mock;
-    set: Mock;
-    del: Mock;
-    wrap: Mock;
-  };
+  let cacheService: { del: Mock; wrap: Mock };
 
   beforeEach(async () => {
     todoRepository = {
-      create: vi.fn(),
-      save: vi.fn(),
-      find: vi.fn(),
+      create: vi.fn((entity) => entity),
+      save: vi.fn((entity) => Promise.resolve(entity)),
+      findAndCount: vi.fn(),
       findOneBy: vi.fn(),
-      update: vi.fn(),
-      delete: vi.fn(),
+      softRemove: vi.fn((entity) => Promise.resolve(entity)),
     };
     cacheService = {
-      get: vi.fn(),
-      set: vi.fn(),
       del: vi.fn(),
-      wrap: vi.fn(),
+      wrap: vi.fn((_params, loader: () => unknown) => loader()),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -54,206 +48,150 @@ describe("TodoService", () => {
     service = module.get<TodoService>(TodoService);
   });
 
-  it("is defined", () => {
-    expect(service).toBeDefined();
-  });
-
   describe("create", () => {
-    it("creates a new entity with a generated id, isCompleted=false, and a createdAt timestamp", async () => {
-      const created = {
-        id: "generated-id",
+    it("creates an uncompleted todo owned by the user (id/timestamps come from the entity layer)", async () => {
+      const result = await service.create(OWNER, { title: "Write tests" });
+
+      expect(todoRepository.create).toHaveBeenCalledWith({
         title: "Write tests",
         isCompleted: false,
-        createdAt: new Date(),
-      };
-      todoRepository.create.mockReturnValue(created);
-      todoRepository.save.mockResolvedValue(created);
-
-      const result = await service.create({ title: "Write tests" });
-
-      expect(todoRepository.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          title: "Write tests",
-          isCompleted: false,
-          id: expect.any(String),
-          createdAt: expect.any(Date),
-        })
-      );
-      expect(todoRepository.save).toHaveBeenCalledWith(created);
-      expect(result).toBe(created);
-    });
-
-    it("generates a different id for each todo", async () => {
-      todoRepository.create.mockImplementation((entity) => entity);
-      todoRepository.save.mockImplementation((entity) =>
-        Promise.resolve(entity)
-      );
-
-      const first = await service.create({ title: "First" });
-      const second = await service.create({ title: "Second" });
-
-      expect(first.id).not.toBe(second.id);
-    });
-
-    it("invalidates the cached todo list, since a new row changes it", async () => {
-      todoRepository.create.mockImplementation((entity) => entity);
-      todoRepository.save.mockImplementation((entity) =>
-        Promise.resolve(entity)
-      );
-
-      await service.create({ title: "Write tests" });
-
-      expect(cacheService.del).toHaveBeenCalledWith({ key: "todoList" });
+        ownerId: OWNER,
+      });
+      expect(todoRepository.save).toHaveBeenCalledTimes(1);
+      expect(result.title).toBe("Write tests");
     });
   });
 
   describe("findAll", () => {
-    it("returns every todo, wrapped through the cache", async () => {
-      const todos = [
-        { id: "1", title: "A" },
-        { id: "2", title: "B" },
-      ];
-      cacheService.wrap.mockImplementation((_params, cb: () => unknown) =>
-        cb()
-      );
-      todoRepository.find.mockReturnValue(todos);
+    function query(overrides: Partial<ListTodosQueryDto> = {}) {
+      return Object.assign(new ListTodosQueryDto(), overrides);
+    }
 
-      const result = await service.findAll();
+    it("returns a bounded page scoped to the owner, with pagination meta", async () => {
+      todoRepository.findAndCount.mockResolvedValue([[{ id: "1" }], 41]);
 
-      expect(cacheService.wrap).toHaveBeenCalledWith(
-        { key: "todoList" },
-        expect.any(Function)
+      const result = await service.findAll(
+        OWNER,
+        query({ page: 3, limit: 10, sort: "title", order: "asc" })
       );
-      expect(result).toBe(todos);
+
+      expect(todoRepository.findAndCount).toHaveBeenCalledWith({
+        where: { ownerId: OWNER },
+        order: { title: "asc" },
+        skip: 20,
+        take: 10,
+      });
+      expect(result).toEqual({
+        data: [{ id: "1" }],
+        meta: { page: 3, limit: 10, total: 41, totalPages: 5 },
+      });
     });
 
-    it("returns an empty array when there are no todos", async () => {
-      cacheService.wrap.mockImplementation((_params, cb: () => unknown) =>
-        cb()
-      );
-      todoRepository.find.mockReturnValue([]);
+    it("adds the isCompleted filter only when it was provided (including false)", async () => {
+      todoRepository.findAndCount.mockResolvedValue([[], 0]);
 
-      expect(await service.findAll()).toEqual([]);
+      await service.findAll(OWNER, query({ isCompleted: false }));
+
+      expect(todoRepository.findAndCount).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { ownerId: OWNER, isCompleted: false },
+        })
+      );
+    });
+
+    it("is never cached (lists can't be invalidated by key)", async () => {
+      todoRepository.findAndCount.mockResolvedValue([[], 0]);
+      await service.findAll(OWNER, query());
+      expect(cacheService.wrap).not.toHaveBeenCalled();
     });
   });
 
   describe("findOne", () => {
-    it("returns the cached todo without touching the repository, on a cache hit", async () => {
-      const cached = { id: "abc", title: "Cached" };
-      cacheService.get.mockResolvedValue(cached);
-
-      const result = await service.findOne("abc");
-
-      expect(cacheService.get).toHaveBeenCalledWith({
-        key: "todoDetail",
-        args: ["abc"],
-      });
-      expect(todoRepository.findOneBy).not.toHaveBeenCalled();
-      expect(result).toBe(cached);
-    });
-
-    it("looks up the repository by id on a cache miss, and caches the result", async () => {
-      cacheService.get.mockResolvedValue(null);
+    it("loads through the per-owner detail cache", async () => {
       const found = { id: "abc", title: "Found" };
       todoRepository.findOneBy.mockResolvedValue(found);
 
-      const result = await service.findOne("abc");
+      const result = await service.findOne(OWNER, "abc");
 
-      expect(todoRepository.findOneBy).toHaveBeenCalledWith({ id: "abc" });
-      expect(cacheService.set).toHaveBeenCalledWith(
-        { key: "todoDetail", args: ["abc"] },
-        found
+      expect(cacheService.wrap).toHaveBeenCalledWith(
+        { key: "todoDetail", args: [OWNER, "abc"] },
+        expect.any(Function)
       );
+      expect(todoRepository.findOneBy).toHaveBeenCalledWith({
+        id: "abc",
+        ownerId: OWNER,
+      });
       expect(result).toBe(found);
     });
 
-    it("throws NotFoundException for a missing id, without caching the negative result", async () => {
-      cacheService.get.mockResolvedValue(null);
+    it("throws NotFoundException for a missing (or someone else's) todo", async () => {
       todoRepository.findOneBy.mockResolvedValue(null);
 
-      await expect(service.findOne("missing-id")).rejects.toThrow(
+      await expect(service.findOne(OWNER, "missing")).rejects.toThrow(
         NotFoundException
       );
-      expect(cacheService.set).not.toHaveBeenCalled();
     });
   });
 
   describe("update", () => {
-    it("updates only the fields present on the DTO by id", async () => {
-      todoRepository.update.mockResolvedValue({
-        affected: 1,
-        raw: [],
-        generatedMaps: [],
-      });
+    it("applies only the provided fields, saves and returns the entity", async () => {
+      const existing = { id: "abc", title: "Old", isCompleted: false };
+      todoRepository.findOneBy.mockResolvedValue(existing);
 
-      const result = await service.update("abc", {
-        title: "Updated title",
+      const result = await service.update(OWNER, "abc", { isCompleted: true });
+
+      expect(todoRepository.save).toHaveBeenCalledWith({
+        id: "abc",
+        title: "Old",
         isCompleted: true,
       });
-
-      expect(todoRepository.update).toHaveBeenCalledWith(
-        { id: "abc" },
-        { title: "Updated title", isCompleted: true }
-      );
-      expect(result.affected).toBe(1);
-    });
-
-    it("invalidates both the list and detail cache entries on a successful update", async () => {
-      todoRepository.update.mockResolvedValue({
-        affected: 1,
-        raw: [],
-        generatedMaps: [],
-      });
-
-      await service.update("abc", { title: "x" });
-
-      expect(cacheService.del).toHaveBeenCalledWith({ key: "todoList" });
+      expect(result).toMatchObject({ title: "Old", isCompleted: true });
       expect(cacheService.del).toHaveBeenCalledWith({
         key: "todoDetail",
-        args: ["abc"],
+        args: [OWNER, "abc"],
       });
     });
 
-    it("throws NotFoundException for a missing id, instead of silently reporting affected=0", async () => {
-      todoRepository.update.mockResolvedValue({
-        affected: 0,
-        raw: [],
-        generatedMaps: [],
-      });
+    it("treats an empty body as a no-op: no write, no invalidation, no error", async () => {
+      const existing = { id: "abc", title: "Old", isCompleted: false };
+      todoRepository.findOneBy.mockResolvedValue(existing);
+
+      const result = await service.update(OWNER, "abc", {});
+
+      expect(result).toBe(existing);
+      expect(todoRepository.save).not.toHaveBeenCalled();
+      expect(cacheService.del).not.toHaveBeenCalled();
+    });
+
+    it("throws NotFoundException for a missing id", async () => {
+      todoRepository.findOneBy.mockResolvedValue(null);
 
       await expect(
-        service.update("missing-id", { title: "x" })
+        service.update(OWNER, "missing", { title: "x" })
       ).rejects.toThrow(NotFoundException);
-      expect(cacheService.del).not.toHaveBeenCalled();
+      expect(todoRepository.save).not.toHaveBeenCalled();
     });
   });
 
   describe("remove", () => {
-    it("deletes the todo by id", async () => {
-      todoRepository.delete.mockResolvedValue({ affected: 1, raw: [] });
+    it("soft-removes the todo, invalidates its cache entry and returns it", async () => {
+      const existing = { id: "abc", title: "Bye" };
+      todoRepository.findOneBy.mockResolvedValue(existing);
 
-      const result = await service.remove("abc");
+      const result = await service.remove(OWNER, "abc");
 
-      expect(todoRepository.delete).toHaveBeenCalledWith({ id: "abc" });
-      expect(result.affected).toBe(1);
-    });
-
-    it("invalidates both the list and detail cache entries on a successful delete", async () => {
-      todoRepository.delete.mockResolvedValue({ affected: 1, raw: [] });
-
-      await service.remove("abc");
-
-      expect(cacheService.del).toHaveBeenCalledWith({ key: "todoList" });
+      expect(todoRepository.softRemove).toHaveBeenCalledWith(existing);
       expect(cacheService.del).toHaveBeenCalledWith({
         key: "todoDetail",
-        args: ["abc"],
+        args: [OWNER, "abc"],
       });
+      expect(result).toBe(existing);
     });
 
-    it("throws NotFoundException for a missing id, instead of silently reporting affected=0", async () => {
-      todoRepository.delete.mockResolvedValue({ affected: 0, raw: [] });
+    it("throws NotFoundException for a missing id without touching the cache", async () => {
+      todoRepository.findOneBy.mockResolvedValue(null);
 
-      await expect(service.remove("missing-id")).rejects.toThrow(
+      await expect(service.remove(OWNER, "missing")).rejects.toThrow(
         NotFoundException
       );
       expect(cacheService.del).not.toHaveBeenCalled();

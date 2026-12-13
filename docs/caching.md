@@ -1,104 +1,98 @@
 # Caching
 
+Two independent mechanisms share the same two-tier store:
+
+| Mechanism      | Where                    | Use for                                              |
+| -------------- | ------------------------ | ---------------------------------------------------- |
+| `CacheService` | service layer            | data that must be correct right after a write        |
+| `@HttpCache()` | controller route / class | whole GET responses that tolerate staleness (opt-in) |
+
+Both are **fail-open**: a Redis outage degrades them to "no cache", never to a 500
+([ADR-0007](./adr/0007-fail-open-redis-dependencies.md)).
+
 ## Two-tier design
 
-`CacheModule` (`core/cache/`) stacks two `cache-manager` stores behind one
-interface:
+`CacheModule` (`core/cache/`) stacks two `cache-manager` stores behind one interface:
 
-1. **L1 — in-memory** (`CacheableMemory`, LRU, size-bounded by
-   `CACHE_LRU_SIZE`) — fastest, but per-process (not shared across
-   replicas, lost on restart).
-2. **L2 — Redis** (via `@keyv/redis`, on its own DB index, `CACHE_DB`) —
-   shared across all app instances.
+1. **L1 - in-memory** (`CacheableMemory`, LRU, bounded by `CACHE_LRU_SIZE`): fastest,
+   per process, lost on restart.
+2. **L2 - Redis** (`@keyv/redis`, database `CACHE_DB`): shared by all replicas.
 
-Reads check L1 first, then fall through to L2. Both share the same
-default TTL (`CACHE_TTL`, seconds → converted to ms).
+Reads check L1, then L2. Both use `CACHE_TTL` (seconds) as default TTL. The L2 client is
+created with `disableOfflineQueue: true`, so while Redis is down commands fail at once
+instead of queueing. `@keyv/redis` must stay on **5.x**: `cache-manager` 7 is built on
+Keyv 5, and with `@keyv/redis` 6 `wrap()` silently never hits the cache
+(`test/cache.e2e-spec.ts` would fail; Dependabot ignores that major).
 
 ## `CacheService`
-
-Everything goes through `core/cache/cache.service.ts` rather than the raw
-`cache-manager` API directly, for one reason: **centralized, prefixed,
-parameterized keys.**
 
 ```ts
 constructor(private readonly cache: CacheService) {}
 
-await this.cache.get<Todo[]>({ key: "todoList" });
-await this.cache.set({ key: "todoDetail", args: [id] }, todo);
-await this.cache.del({ key: "todoDetail", args: [id] });
-await this.cache.wrap({ key: "todoList" }, () => this.repo.find());
-await this.cache.getTtl({ key: "todoDetail", args: [id] });
+await this.cache.get<Todo>({ key: "todoDetail", args: [ownerId, id] });
+await this.cache.set({ key: "todoDetail", args: [ownerId, id] }, todo);
+await this.cache.del({ key: "todoDetail", args: [ownerId, id] });
+await this.cache.wrap({ key: "todoDetail", args: [ownerId, id] }, () => load());
+await this.cache.getTtl({ key: "todoDetail", args: [ownerId, id] });
 ```
 
-Keys are declared once in `core/cache/constants.ts`:
+Keys are declared once in `core/cache/constants.ts` and prefixed with `APP_PREFIX`, so
+apps sharing one Redis never collide:
 
 ```ts
 export const CacheKey = {
-  todoList: "todo:list",
-  todoDetail: "todo:%s", // %s: todo id, filled via util.format + args
+  todoDetail: "todo:%s:%s", // %s: owner id, %s: todo id
 };
 ```
 
-and prefixed with `app.prefix` at read/write time
-(`{prefix}:{resolved key}`), so cache keys never collide across apps
-sharing one Redis instance.
+To add a key: add an entry, use `%s` placeholders for `args`, and refer to it by its
+object key. Include the **owner / tenant id** in any key for user-scoped data.
 
-**Adding a new cache key:** add an entry to `CacheKey`, use `%s`
-placeholders for any `args`, and reference it by its object key (not the
-raw string) everywhere you call `CacheService`.
+Failure behaviour: `get` returns `undefined` (a miss), `set` and `del` do nothing, `wrap`
+runs the loader, each with a warning in the log. A failure of the loader itself is always
+thrown. A failed `del` can leave a stale entry until its TTL expires; that is the accepted
+cost of not failing a write that has already been committed.
 
-## Cache-invalidation pattern
+## The invalidation pattern (`TodoService`)
 
-`TodoService` is the reference for how to do this correctly:
+- **Cache the detail view only.** Lists are not cached: page, sort and filter
+  combinations cannot be invalidated by key, and they are bounded by pagination anyway.
+- **Never cache a 404.** `cache-manager` would store the `null` and replay it as a hit for
+  the whole TTL, even after the record is created. Look up, cache only the success.
+- **Writes invalidate, they do not patch.** `update()` and `remove()` call `del()` for
+  that todo's key.
+- Keys include the owner id, and the service only ever loads rows for that owner, so one
+  user can never be served another's cached todo.
 
-- **List caching**: an empty list is a legitimate value to cache — there's
-  no "sticky negative result" risk, so `findAll()` uses `wrap()` directly.
-- **Detail caching with a 404**: `findOne()` deliberately does **not**
-  cache a not-found result. `cache-manager`'s `wrap`/`set` would store a
-  `null` and treat it as a normal cache hit — so a 404 looked up once
-  would keep 404ing for the rest of `CACHE_TTL`, even after the record is
-  created. Look up manually, cache only the success case.
-- **Writes invalidate, they don't update-in-place**: `create()`,
-  `update()`, and `remove()` all `del()` the relevant keys (`todoList`
-  always; `todoDetail` for that specific id on update/remove) rather than
-  trying to patch the cached value — simpler to reason about, and correct
-  by construction.
+## HTTP response caching (`@HttpCache()`)
 
-Follow this same shape for any new cached resource: cache successes, not
-absence; invalidate specific keys on write, don't try to keep a cache
-in sync incrementally.
+Nothing is cached over HTTP unless a route opts in
+([ADR-0009](./adr/0009-opt-in-http-cache.md)):
 
-## HTTP response caching (`@SkipCache()`)
+```ts
+@Get("countries")
+@HttpCache(300, { varyHeaders: ["accept-language"] })   // 5 minutes
+countries() { /* ... */ }
+```
 
-Separately from `CacheService`, `HttpCacheInterceptor` is registered
-globally (`APP_INTERCEPTOR`) and caches raw HTTP responses for GET
-requests, keyed by full URL — this is `@nestjs/cache-manager`'s stock
-`CacheInterceptor` behavior, extended with one thing: routes or whole
-controllers marked `@SkipCache()` are never touched by it.
+- Only `GET`. The key is `<prefix>:http:GET:<url>:<user id | anon>`, plus the values of
+  `varyHeaders`. Responses are never shared between users, and authentication still runs
+  before the cache (no token, no cached body).
+- A handler-level decorator wins over a class-level one. Without a TTL the global
+  `CACHE_TTL` applies.
+- There is **no invalidation**; the entry simply expires. Do not use it for data that must
+  be correct after a write.
+- `HttpCacheInterceptor` is registered in `AppModule` right before
+  `ClassSerializerInterceptor`, so it is the outer one and stores the already serialised
+  body (`@Exclude()` fields never leak on a hit). Keep that order;
+  `test/http-cache.e2e-spec.ts` guards it.
+- Probes are not cached: they are not decorated.
 
-**When to use `@SkipCache()`:**
+`todo` does not use `@HttpCache()` because its detail view is cached explicitly with
+`CacheService`; having both would be two uncoordinated layers.
 
-- Anything that must reflect live state every request — health checks are
-  marked this way for exactly that reason (a stale cached `"ok"` defeats a
-  liveness/readiness probe).
-- Any resource whose caching you're already handling explicitly via
-  `CacheService` with real, event-driven invalidation — `TodoController`
-  is skip-cached at the controller level because `TodoService` already
-  does correct cache management itself, and you don't want two
-  independent, uncoordinated caching layers (the interceptor's opaque
-  per-URL cache has no way to know when `TodoService` invalidates
-  something).
+## Redis connections
 
-**Rule of thumb:** if a resource has writes that need to invalidate reads,
-handle caching explicitly with `CacheService` and `@SkipCache()` the
-controller. If a resource is read-only or invalidation timing genuinely
-doesn't matter, the interceptor's automatic per-URL caching is fine as-is.
-
-## Redis connection
-
-The cache's Redis connection is created inline inside `CacheModule` (via
-`createKeyv`), separate from the rate limiter's Redis connection
-(`core/ratelimiter/`) — different `RedisModule` instances, different DB
-indices (`CACHE_DB` vs `RATE_LIMIT_DB`), so a Redis-side outage or
-maintenance affecting one doesn't necessarily affect the other's client
-connection lifecycle.
+The cache has its own Redis client (created inside `CacheModule` by `createKeyv`, database
+`CACHE_DB`), separate from the rate limiter's (`RATE_LIMIT_DB`) and the queue's
+(`QUEUE_DB`), so one feature's reconnect behaviour does not affect the others.

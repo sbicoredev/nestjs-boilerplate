@@ -26,13 +26,17 @@ import { databaseConfig } from "~/configs/database.config.js";
           autoLoadEntities: true,
           synchronize:
             appConfigs.environment !== "production" && databaseConfigs.sync,
-          logging: appConfigs.environment === "development",
-          // Migrations are applied explicitly via `pnpm run migration:run`,
-          // never automatically at app boot —
-          // running them from every replica's startup would race. This
-          // just lets the running app see the same migrations directory
-          // the CLI uses, for tooling/introspection purposes.
-          migrations: ["dist/database/migrations/*.js"],
+          // Never "query": TypeORM prints the bound parameters, which here
+          // include password and refresh-token hashes (same rule as
+          // data-source.ts).
+          logging:
+            appConfigs.environment === "development"
+              ? ["error", "warn", "migration"]
+              : false,
+          // Migrations are applied explicitly (`pnpm run migration:run`,
+          // or `migration:run:prod` against the compiled output), never
+          // automatically at app boot: running them from every replica's
+          // startup would race. The running app therefore registers none.
           migrationsRun: false,
         }) satisfies TypeOrmModuleOptions,
     }),

@@ -17,7 +17,57 @@ export const loggingRedactPaths = [
   "req.body.password",
   "req.body.oldPassword",
   "req.body.newPassword",
+  "req.body.accessToken",
 ];
+
+/**
+ * Serializers for pino-http's `req` / `res` log fields.
+ *
+ * There is deliberately NO `err` serializer. Pino wraps a custom `err`
+ * serializer so that it receives the *already serialised* error (a plain
+ * `{ type, message, stack }` object), not an `Error` instance, so a custom
+ * one that checks `instanceof Error` silently turns every error into
+ * `{ message: "[object Object]" }` and drops the stack. Pino's built-in `err`
+ * serializer already emits type, message, stack and the `cause` chain, which
+ * is what makes a logged 500 diagnosable (see logger.module.spec.ts).
+ */
+export function buildSerializers(debug: boolean) {
+  return {
+    req: (req: {
+      id: string;
+      method: string;
+      url: string;
+      query: unknown;
+      params: unknown;
+      headers: Record<string, unknown>;
+      raw: { body?: unknown };
+    }) => {
+      const {
+        host,
+        connection,
+        "user-agent": userAgent,
+        "x-request-id": requestIdHeader,
+      } = req.headers;
+      // An allow-list, not a deny-list: headers such as Authorization or
+      // Cookie are never logged because they are never copied.
+      return {
+        id: req.id,
+        method: req.method,
+        url: req.url,
+        query: req.query,
+        params: req.params,
+        headers: {
+          host,
+          connection,
+          "x-request-id": requestIdHeader,
+          "user-agent": userAgent,
+        },
+        ...(debug ? { body: req.raw.body } : {}),
+      };
+    },
+    res: (res: { statusCode: number }) => ({ statusCode: res.statusCode }),
+  };
+}
 
 const loggerProvider: Provider = {
   provide: Logger,
@@ -55,34 +105,7 @@ const loggerProvider: Provider = {
           customErrorMessage(req, res, error) {
             return `Request: ${req.id} ${req.method} ${req.url} "${error.message}" req-length=${req.headers["content-length"] ?? 0} status=${res.statusCode} res-length=${res.getHeader("content-length") ?? 0}`;
           },
-          serializers: {
-            req: (req) => {
-              const {
-                host,
-                connection,
-                "user-agent": userAgent,
-                "x-request-id": requestIdHeader,
-              } = req.headers;
-              return {
-                id: req.id,
-                method: req.method,
-                url: req.url,
-                query: req.query,
-                params: req.params,
-                headers: {
-                  host,
-                  connection,
-                  "x-request": requestIdHeader,
-                  "user-agent": userAgent,
-                },
-                ...(appConfigs.debug ? { body: req.raw.body } : {}),
-              };
-            },
-            res: ({ headers, ...res }) => ({
-              statusCode: res.statusCode,
-            }),
-            err: () => undefined,
-          },
+          serializers: buildSerializers(appConfigs.debug),
           redact: { paths: loggingRedactPaths },
           transport: {
             targets: [

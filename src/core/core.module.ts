@@ -2,10 +2,13 @@ import { Module } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { GracefulShutdownModule } from "@tygra/nestjs-graceful-shutdown";
 
+import { resolveEnvFilePath } from "~/common/utils/load-env.js";
 import { appConfig } from "~/configs/app.config.js";
+import { authConfig } from "~/configs/auth.config.js";
 import { cacheConfig } from "~/configs/cache.config.js";
 import { databaseConfig } from "~/configs/database.config.js";
 import { emailConfig } from "~/configs/email.config.js";
+import { queueConfig } from "~/configs/queue.config.js";
 import { ratelimiterConfig } from "~/configs/ratelimiter.config.js";
 import { redisConfig } from "~/configs/redis.config.js";
 
@@ -15,11 +18,19 @@ import { EmailModule } from "./email/email.module.js";
 import { HttpContextModule } from "./http-context/http-context.module.js";
 import { InternationalizationModule } from "./internationalization/internationalization.module.js";
 import { ObservabilityModule } from "./observability/observability.module.js";
+import { shutdownTelemetry } from "./observability/opentelemetry.js";
+import { QueueModule } from "./queue/queue.module.js";
 import { RatelimiterModule } from "./ratelimiter/ratelimiter.module.js";
 
 @Module({
   imports: [
-    GracefulShutdownModule.forRoot(),
+    GracefulShutdownModule.forRoot({
+      // Runs after in-flight requests have drained and the app is closing:
+      // the right moment to flush buffered telemetry (spans, metrics).
+      cleanup: async () => {
+        await shutdownTelemetry();
+      },
+    }),
     ConfigModule.forRoot({
       load: [
         appConfig,
@@ -28,8 +39,10 @@ import { RatelimiterModule } from "./ratelimiter/ratelimiter.module.js";
         cacheConfig,
         ratelimiterConfig,
         emailConfig,
+        authConfig,
+        queueConfig,
       ],
-      envFilePath: process.env.NODE_ENV === "test" ? ".env.test.local" : ".env",
+      envFilePath: resolveEnvFilePath(),
       expandVariables: true,
       skipProcessEnv: true,
       cache: true,
@@ -39,6 +52,7 @@ import { RatelimiterModule } from "./ratelimiter/ratelimiter.module.js";
     DatabaseModule,
     CacheModule,
     RatelimiterModule,
+    QueueModule,
     HttpContextModule.forRoot(),
     // ObservabilityModule should be placed below the HttpContext module for the req id generation
     ObservabilityModule,

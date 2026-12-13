@@ -1,9 +1,21 @@
+# pnpm 12 settings live here (not in .npmrc / package.json).
+
+# Dependencies allowed to run install/build scripts. Anything not listed
+# here is blocked, and pnpm reports it as "awaiting build approval".
 allowBuilds:
   "@nestjs/core": true
   "@scarf/scarf": true
   "@swc/core": true
+  esbuild: true # tsx
   protobufjs: true
   unrs-resolver: true
+  # Optional native msgpack accelerator pulled in by BullMQ; it falls back
+  # to pure JS and prebuilt binaries arrive as optional dependencies, so
+  # the (node-gyp) install script is denied.
+  msgpackr-extract: false
+  # Ultracite's optional skills installer. Not needed for linting, so it
+  # is explicitly denied rather than left pending.
+  ultracite: false
 
 # Pins for transitive dependencies with known high-severity CVEs, found
 # via `pnpm audit`. Scoped to the exact vulnerable resolution path rather
@@ -11,6 +23,12 @@ allowBuilds:
 # package name aren't force-bumped across a major version they haven't
 # been tested against (e.g. js-yaml@4.x used by @nestjs/cli's tooling
 # stays untouched — only @nestjs/swagger's js-yaml resolution is patched).
+minimumReleaseAgeExclude:
+  - "@nestjs-redis/client@2.0.2"
+  - "@nestjs-redis/health-indicator@2.0.2"
+  - "@nestjs-redis/throttler-storage@2.0.2"
+  - bullmq@6.7.14
+
 overrides:
   "mailparser>nodemailer": ">=9.0.1"
   "mailparser>linkify-it": ">=5.0.2"

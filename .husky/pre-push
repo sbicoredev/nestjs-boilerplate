@@ -1,0 +1,7 @@
+#!/bin/sh
+
+# Runs before every push: a type error or a failing unit test should never
+# reach the remote. Lint and formatting are already handled at commit time
+# (lint-staged); e2e tests need services and run in CI (or `make e2e`).
+pnpm exec tsc -v
+pnpm run typecheck && pnpm run test

@@ -9,10 +9,12 @@ for a new feature rather than starting from a blank `nest g module`.
 src/modules/<feature>/
 ├── dto/
 │   ├── create-<feature>.dto.ts
-│   └── update-<feature>.dto.ts
+│   ├── update-<feature>.dto.ts
+│   └── list-<feature>-query.dto.ts   # extends PaginationQueryDto
 ├── entities/
 │   └── <feature>.entity.ts
 ├── <feature>.controller.ts
+├── <feature>-errors.ts
 ├── <feature>.controller.spec.ts
 ├── <feature>.service.ts
 ├── <feature>.service.spec.ts
@@ -35,9 +37,9 @@ src/modules/<feature>/
 
 3. **Service** (`<feature>.service.ts`) — inject the repository via
    `@InjectRepository()`, and `CacheService` if this resource benefits
-   from caching (see [Caching](./caching.md#cache-invalidation-pattern)
-   for the exact pattern: cache successes, not 404s; invalidate
-   explicitly on every write). Throw standard `HttpException` subclasses
+   from caching (see [Caching](./caching.md#the-invalidation-pattern-todoservice)
+   for the exact pattern: cache successes, not 404s, keys include the owner id;
+   invalidate explicitly on every write). Throw standard `HttpException` subclasses
    for error cases — see [Error Handling](./error-handling.md).
 
 4. **Controller** (`<feature>.controller.ts`) — thin: validate via DTOs
@@ -45,10 +47,9 @@ src/modules/<feature>/
    return its result directly. Add `@ParseUUIDPipe` (or another
    appropriate pipe) on any `:id` route param so a malformed id 400s
    cleanly instead of reaching the repository as a raw, un-typed string.
-   If you're handling caching explicitly in the service (step 3),
-   `@SkipCache()` the controller so the global HTTP cache interceptor
-   doesn't also try to cache it (see
-   [Caching](./caching.md#http-response-caching-skipcache)).
+   Nothing is cached over HTTP unless you add `@HttpCache()`
+   (see [Caching](./caching.md#http-response-caching-httpcache)); do not combine it
+   with service-level caching of the same data.
 
 5. **Module** (`<feature>.module.ts`) — `TypeOrmModule.forFeature([Entity])`,
    register the controller and service. `CacheService` doesn't need
@@ -65,11 +66,31 @@ src/modules/<feature>/
    [Database](./database.md#writing-a-migration)); review the
    generated SQL before committing.
 
+## Conventions the reference module follows
+
+- **Private by default.** Every route needs a valid access token unless marked `@Public()`.
+  Restrict with `@Roles("admin")`; read the caller with `@CurrentUser()`
+  ([Authentication](./authentication.md)).
+- **Owner scoping.** `TodoService` methods take the owner id and only ever query that
+  owner's rows; someone else's record answers 404, like a missing one.
+- **Pagination.** List endpoints take `PaginationQueryDto` (page, limit up to 100, sort,
+  order), return `Paginated<T>` (`{ data, meta }`) built with `paginate()`, and document it
+  with `@ApiPaginatedResponse()` (`src/common/dtos`). Whitelist the sortable columns.
+- **Entities** extend `BaseEntity` (UUIDv7 id, timestamps, soft delete) and declare an
+  explicit `type` on every column.
+- **Soft delete** with `softDelete`/`softRemove`; reads exclude deleted rows by default.
+- **Domain errors** use a small `<feature>-errors.ts` with stable `code` values.
+- **Cache** the detail view in the service with `CacheService` (keys include the owner
+  id); do not cache lists. For public read-mostly GETs you can opt a route in with
+  `@HttpCache()` instead ([Caching](./caching.md)).
+- **Return entities from services**; the controller maps them to response DTOs and
+  `ClassSerializerInterceptor` applies `@Exclude()`.
+- An empty `PATCH {}` must be a no-op that returns the unchanged record, not a 500.
+- Need to send email or do slow work? Enqueue a job ([Queues](./queues.md)) rather than
+  doing it inside the request.
+
 ## What NOT to copy from `todo`
 
-- It has no pagination on `findAll()` — fine for a reference module, not
-  fine for a real list endpoint at any meaningful scale. Add
-  limit/offset or cursor pagination for real resources.
-- It has no authorization — every route is open. Apply your auth guards
-  once they exist (see [API Documentation](./api-documentation.md#auth-schemes-are-pre-registered)
-  for the pre-registered OpenAPI security schemes waiting for them).
+- It is a toy resource: model your domain properly instead of copying its fields.
+- Its detail cache is per owner. A resource shared between users needs a different key and
+  invalidation story.

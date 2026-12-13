@@ -111,7 +111,8 @@ export const appConfig = registerAs<AppConfig>(APP_CONFIG_TOKEN, () => {
 /**
  * Resolves and normalizes CORS origin string into the appropriate format.
  * Handles special values (true/false/*) and comma-separated lists.
- * Automatically adds localhost/127.0.0.1 and www variants.
+ * Automatically adds the 127.0.0.1 equivalent of any http://localhost origin.
+ * It never invents other hosts: every other origin must be listed explicitly.
  */
 function resolveCorsOrigin(value: string): boolean | string | string[] {
   if (typeof value !== "string") {
@@ -136,15 +137,6 @@ function resolveCorsOrigin(value: string): boolean | string | string[] {
     )
     .filter((origin, index) => origin !== origins[index]);
   origins.push(...localhostVariants);
-  // Add www variants
-  const wwwVariants = origins
-    .map((origin) =>
-      origin?.startsWith("https://")
-        ? origin?.replace("https://", "https://www.")
-        : origin
-    )
-    .filter((origin, index) => origin !== origins[index]);
-  origins.push(...wwwVariants);
   return origins;
 }
 

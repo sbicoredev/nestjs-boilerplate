@@ -1,3 +1,29 @@
+# Local development stack.
+#
+#   docker compose up -d                   infrastructure only (what `pnpm dev` needs)
+#   docker compose --profile app up -d     + migrations, then the built app image
+#
+# Everything is published on 127.0.0.1 only: these services run with default
+# development credentials and must not be reachable from your network.
+#
+# The `app` and `migrate` services need real JWT_ACCESS_SECRET /
+# JWT_REFRESH_SECRET values from your shell or the gitignored `.env` next to
+# this file (`make gen-secrets` prints a pair). Compose resolves `${VAR:?}`
+# for the whole file, so the variables must be *defined* even for
+# infrastructure-only commands: `cp .env.example .env` (or `make setup`)
+# defines them with development placeholders. The app, running with
+# NODE_ENV=production, REFUSES to boot on those "change-me" placeholders, so
+# a forgotten replacement fails loudly instead of running insecurely.
+
+name: ${APP_PREFIX:-nestjs-boilerplate}
+
+x-app-environment: &app-environment
+  # Built from the compose-network service names and the Postgres settings
+  # below, so they cannot disagree. Overrides anything in .env.docker.
+  DB_URL: postgres://${DB_USER:-postgres}:${DB_PASSWORD:-postgres}@postgres:5432/${DB_NAME:-nestjs-boilerplate-dev}
+  JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET to a random string of 32+ characters (make gen-secrets)}
+  JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?Set JWT_REFRESH_SECRET to a different random string of 32+ characters (make gen-secrets)}
+
 services:
   postgres:
     container_name: ${APP_PREFIX:-nestjs-boilerplate}-db
@@ -5,15 +31,17 @@ services:
     shm_size: 128mb
     environment:
       POSTGRES_USER: ${DB_USER:-postgres}
-      POSTGRES_DB: ${DB_NAME:-postgres}
+      POSTGRES_DB: ${DB_NAME:-nestjs-boilerplate-dev}
       POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
     volumes:
+      # PostgreSQL 18+ images keep data in a version-specific subdirectory of
+      # /var/lib/postgresql, so the volume is mounted there, not at .../data.
       - postgres-data:/var/lib/postgresql
     healthcheck:
       test:
         [
           "CMD-SHELL",
-          "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-postgres}",
+          "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-nestjs-boilerplate-dev}",
         ]
       interval: 10s
       timeout: 5s
@@ -21,13 +49,15 @@ services:
       start_period: 5s
     restart: unless-stopped
     ports:
-      - ${DB_PORT:-5432}:5432
+      - 127.0.0.1:${DB_PORT:-5432}:5432
     networks:
       - backend
 
+  # Valkey is a drop-in Redis replacement. It serves the cache (db 0), the
+  # rate-limit counters (db 1) and the BullMQ queue (db 2).
   valkey:
     container_name: ${APP_PREFIX:-nestjs-boilerplate}-valkey
-    image: valkey/valkey:9.2.0-alpine
+    image: valkey/valkey:9.2.2-alpine
     healthcheck:
       test: [ "CMD-SHELL", "valkey-cli ping | grep -q PONG || exit 1" ]
       interval: 10s
@@ -36,56 +66,122 @@ services:
       start_period: 5s
     restart: unless-stopped
     ports:
-      - ${REDIS_PORT:-6379}:6379
+      - 127.0.0.1:${REDIS_PORT:-6379}:6379
     networks:
       - backend
 
-  # redis-insight:
-  #   container_name: ${APP_PREFIX:-nestjs-boilerplate}-redis-insight
-  #   image: redis/redisinsight:3.6
-  #   depends_on:
-  #     - redis
-  #   restart: unless-stopped
-  #   ports:
-  #     - ${REDIS_INSIGHT_PORT:-5540}:5540
-  #   networks:
-  #     - backend
-
-  mailpit:
-    image: axllent/mailpit:v1.30
+  # Web UI to browse the cache / rate-limit / queue keys: http://localhost:5540
+  # (add a database: host `valkey`, port 6379).
+  redis-insight:
+    container_name: ${APP_PREFIX:-nestjs-boilerplate}-redis-insight
+    image: redis/redisinsight:3.10.2
+    depends_on:
+      valkey:
+        condition: service_healthy
+    volumes:
+      - redis-insight-data:/data
     restart: unless-stopped
-    container_name: ${APP_PREFIX:-nestjs-boilerplate}-mail
     ports:
-      - 8025:8025
-      - 1025:1025
+      - 127.0.0.1:${REDIS_INSIGHT_PORT:-5540}:5540
     networks:
       - backend
 
-  # otel-lgtm:
-  #   container_name: ${APP_PREFIX:-nestjs-boilerplate}-otel-lgtm
-  #   image: grafana/otel-lgtm:0.29.1
-  #   environment:
-  #     LGTM_MODES: local
-  #     ENABLE_LOGS_ALL: true
-  #     PROMETHEUS_EXTRA_ARGS: "--storage.tsdb.retention.time=${PROMETHEUS_RETENTION_PERIOD}d" # auto delete data
-  #     GF_PLUGINS_PREINSTALL: grafana-pyroscope-app
-  #     GF_SECURITY_ADMIN_USER: ${GRAFANA_USERNAME}
-  #     GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD}
-  #     GF_AUTH_ANONYMOUS_ENABLED: true
-  #     GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
-  #     GF_AUTH_DISABLE_LOGIN_FORM: true
-  #   volumes:
-  #     - otel-lgtm-data:/data
-  #   restart: unless-stopped
-  #   ports:
-  #     - ${GRAFANA_PORT}:3000
-  #     - 4317:4317 # OTLP gRPC receiver
-  #     - 4318:4318 # OTLP HTTP receiver
-  #   networks:
-  #     - backend
+  # Catches all outgoing mail. SMTP on 1025, web UI on http://localhost:8025.
+  # (Mailpit can expose Prometheus metrics, but it is not enabled here.)
+  mailpit:
+    container_name: ${APP_PREFIX:-nestjs-boilerplate}-mail
+    image: axllent/mailpit:v1.35.0
+    restart: unless-stopped
+    ports:
+      - 127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025
+      - 127.0.0.1:${MAILPIT_SMTP_PORT:-1025}:1025
+    networks:
+      - backend
+
+  # Grafana + Loki + Tempo + Prometheus + an OTLP receiver in one container.
+  # Point the app at it with OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+  # and open Grafana at http://localhost:${GRAFANA_PORT:-3001}.
+  # Login is disabled and anonymous users are admins: development only.
+  otel-lgtm:
+    container_name: ${APP_PREFIX:-nestjs-boilerplate}-otel-lgtm
+    image: grafana/otel-lgtm:0.42.0
+    environment:
+      LGTM_MODES: local
+      ENABLE_LOGS_ALL: "true"
+      PROMETHEUS_EXTRA_ARGS: "--storage.tsdb.retention.time=${PROMETHEUS_RETENTION_PERIOD:-7}d"
+      GF_PLUGINS_PREINSTALL: grafana-pyroscope-app
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USERNAME:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+    volumes:
+      - otel-lgtm-data:/data
+    restart: unless-stopped
+    ports:
+      - 127.0.0.1:${GRAFANA_PORT:-3001}:3000
+      - 127.0.0.1:4317:4317 # OTLP gRPC receiver
+      - 127.0.0.1:4318:4318 # OTLP HTTP receiver
+    networks:
+      - backend
+
+  # --- Profile `app`: run the built production image -----------------------
+
+  # Applies pending migrations and exits. Also usable on its own:
+  #   docker compose --profile migrate run --rm migrate
+  #   docker compose --profile migrate run --rm migrate node dist/database/seeds/run-seed.js
+  migrate:
+    profiles: [ "app", "migrate" ]
+    build:
+      context: .
+      target: production
+    image: ${APP_PREFIX:-nestjs-boilerplate}:local
+    command:
+      [
+        "node",
+        "node_modules/typeorm/cli.js",
+        "-d",
+        "dist/core/database/data-source.js",
+        "migration:run",
+      ]
+    env_file: .env.docker
+    environment:
+      <<: *app-environment
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-admin@example.com}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
+      SEED_ADMIN_NAME: ${SEED_ADMIN_NAME:-Administrator}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    networks:
+      - backend
+
+  app:
+    profiles: [ "app" ]
+    build:
+      context: .
+      target: production
+    image: ${APP_PREFIX:-nestjs-boilerplate}:local
+    env_file: .env.docker
+    environment:
+      <<: *app-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    ports:
+      - 127.0.0.1:${APP_PORT:-3000}:3000
+    networks:
+      - backend
 
 volumes:
   postgres-data:
+  redis-insight-data:
   otel-lgtm-data:
 
 networks:

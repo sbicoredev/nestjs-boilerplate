@@ -26,17 +26,23 @@ import type { Configurations } from "~/common/types.js";
         const appConfigs = configService.getOrThrow("app", {
           infer: true,
         });
+        // Type generation writes into `src/` and the watcher re-reads the
+        // JSON files; both only make sense on a developer's machine. In a
+        // container `src/` does not exist (ENOENT on every boot).
+        const isDevelopment = appConfigs.environment === "development";
         return {
           fallbackLanguage: appConfigs.fallbackLanguage,
           loaderOptions: {
             path: path.join(import.meta.dirname, "/i18n/"),
-            watch: true,
+            watch: isDevelopment,
           },
-          typesOutputPath: path.join(
-            import.meta.dirname,
-            "../../../src/generated/i18n.generated.ts"
-          ),
-          logging: appConfigs.environment === "development",
+          typesOutputPath: isDevelopment
+            ? path.join(
+                import.meta.dirname,
+                "../../../src/generated/i18n.generated.ts"
+              )
+            : undefined,
+          logging: isDevelopment,
         };
       },
     }),

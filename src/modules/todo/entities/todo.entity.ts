@@ -1,18 +1,23 @@
 import "reflect-metadata";
 
-import { Column, Entity, PrimaryColumn } from "typeorm";
+import { Column, Entity, Index, JoinColumn, ManyToOne } from "typeorm";
 
-@Entity()
-export class Todo {
-  @PrimaryColumn({ type: "varchar" })
-  id: string;
+import { BaseEntity } from "~/common/entities/base.entity.js";
+import { User } from "~/modules/users/entities/user.entity.js";
 
-  @Column({ type: "varchar" })
+@Entity("todos")
+@Index("IDX_todos_owner_created", ["ownerId", "createdAt"])
+export class Todo extends BaseEntity {
+  @Column({ type: "varchar", length: 500 })
   title: string;
 
-  @Column({ type: "boolean" })
+  @Column({ type: "boolean", default: false })
   isCompleted: boolean;
 
-  @Column({ type: "timestamp with time zone" })
-  createdAt: Date;
+  @Column({ type: "uuid" })
+  ownerId: string;
+
+  @ManyToOne(() => User, { onDelete: "CASCADE", nullable: false })
+  @JoinColumn({ name: "ownerId" })
+  owner?: User;
 }

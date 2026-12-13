@@ -58,10 +58,12 @@ describe("resolveTransport", () => {
     );
   });
 
-  it("throws a clear not-implemented error for provider=ses", () => {
-    const emailConfiguration = baseEmailConfig({ provider: "ses" });
+  it("throws for an unknown provider", () => {
+    const emailConfiguration = baseEmailConfig({
+      provider: "ses" as unknown as Configurations["email"]["provider"],
+    });
     expect(() => resolveTransport(emailConfiguration)).toThrow(
-      /not implemented/iu
+      /Unknown EMAIL_PROVIDER/u
     );
   });
 });

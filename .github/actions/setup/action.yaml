@@ -1,0 +1,27 @@
+name: Setup Node.js and pnpm
+description: Installs the pinned pnpm and Node.js, then the locked dependencies.
+
+inputs:
+  install:
+    description: Run `pnpm install --frozen-lockfile`
+    required: false
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    # pnpm is taken from package.json's `packageManager` field (the single
+    # source of truth); scripts/check-pins.sh keeps CI's env in sync with it.
+    - name: Setup pnpm
+      uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+    - name: Setup Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version-file: .node-version
+        cache: pnpm
+
+    - name: Install dependencies
+      if: inputs.install == 'true'
+      shell: bash
+      run: pnpm install --frozen-lockfile

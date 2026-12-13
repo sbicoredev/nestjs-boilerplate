@@ -9,16 +9,21 @@ import {
   MemoryHealthIndicator,
   TypeOrmHealthIndicator,
 } from "@nestjs/terminus";
+import { SkipThrottle } from "@nestjs/throttler";
 import { InjectRedis } from "@nestjs-redis/client";
 import { RedisHealthIndicator } from "@nestjs-redis/health-indicator";
 import type { RedisClientType } from "redis";
 
 import { REDIS_RATELIMITER_CONN } from "~/common/constants/redis.js";
-import { SkipCache } from "~/common/decorators/skip-cache.decorator.js";
+import { Public } from "~/common/decorators/public.decorator.js";
 
+// Probes must answer even when everything they report on is down: they are
+// public (no token) and never throttled (the rate limiter's Redis may be
+// exactly what is down), and the HTTP cache is opt-in so they are never cached.
 @ApiTags("Health")
 @Controller()
-@SkipCache()
+@Public()
+@SkipThrottle()
 export class HealthController {
   constructor(
     private readonly healthCheckService: HealthCheckService,

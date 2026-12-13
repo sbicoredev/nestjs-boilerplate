@@ -15,7 +15,7 @@ Three pillars, all wired in before the app even starts handling requests.
 - **Automatic secret redaction** — `loggingRedactPaths` in
   `logger.module.ts` masks (censors as `**GDPR COMPLIANT**`):
   `authorization`/`proxy-authorization`/`x-api-key` headers, and
-  `req.body.{token,refreshToken,email,password,oldPassword,newPassword}`.
+  `req.body.{token,refreshToken,accessToken,email,password,oldPassword,newPassword}`.
   **This list only covers inbound request logging** — it does not redact
   values you log yourself elsewhere in application code. See
   `EmailService.send()` for an example of deliberately _not_ logging a
@@ -23,7 +23,16 @@ Three pillars, all wired in before the app even starts handling requests.
   other PII you'd otherwise be tempted to log directly.
 - Health check routes (`/health{z}`, `/ready{z}`, `/live{z}`) are excluded
   from automatic HTTP request logging (`exclude` in the Pino config) to
-  avoid flooding logs with probe traffic.
+  avoid flooding logs with probe traffic, so probes carry no request id either.
+- **Errors keep their stack.** `GlobalExceptionFilter` logs every 5xx with the stack and
+  `requestId`; the response body carries the same `requestId`. The logger deliberately
+  has no custom `err` serializer (it would receive an already serialised object and
+  destroy the stack, see `logger.module.ts`). Verified live: a forced 500 logs
+  `GET /api/todos failed with 500 (requestId=...)` followed by the stack.
+- `req` logging is an allow-list (id, method, url, query, params, host, user-agent,
+  `x-request-id`): headers such as `Authorization` and `Cookie` are never copied.
+- Database query logging prints errors, warnings and migrations only, never queries:
+  TypeORM would print bound parameters, which include password and token hashes.
 
 Getting a logger in your own code: inject `Logger` from `@nestjs/common`
 (NestJS's own, not Pino's directly) — `loggerProvider` in this module
@@ -40,7 +49,9 @@ this.logger.error("something failed", stack);
 
 `core/http-context/` (`HttpContextModule.forRoot()`, global) uses
 `nestjs-cls` to give every request an ID — taken from the incoming
-`x-request-id` header if present, otherwise generated (`<uuidv7>`) —
+`x-request-id` header **only if it is a valid UUID**, otherwise generated (`<uuidv7>`;
+anything else a client sends is ignored, so log lines cannot be forged with arbitrary
+ids) —
 and makes it available anywhere via DI (`HTTP_CONTEXT` token /
 `HttpContext` interface), without threading it through every function
 signature by hand:
@@ -58,44 +69,45 @@ server-side log trail.
 
 ## Tracing & metrics (OpenTelemetry)
 
-`core/observability/opentelemetry.ts` configures a `NodeSDK` with
-OTLP export (traces + metrics) and `getNodeAutoInstrumentations()` — this
-auto-instruments Express, `pg`, Redis clients, etc. without manual
-instrumentation calls in your code.
+`core/observability/opentelemetry.ts` configures a `NodeSDK` with OTLP export (traces and
+metrics, **push** model) and `getNodeAutoInstrumentations()`, which instruments Express,
+`pg`, Redis clients and so on without manual calls. There is **no `/metrics` scrape
+endpoint**: metrics leave the process only through OTLP.
 
-**It's started before Nest itself** (`sdk.start()` at the very top of
-`main.ts`, before `AppModule` is even imported) — auto-instrumentation
-needs to patch modules before they're `require`d elsewhere, so this
-ordering matters; don't move it.
+**It is loaded before Nest.** `main.ts` imports `opentelemetry.ts` first; that file's own
+first import (`load-env.side-effect.ts`) loads the env file so the `OTEL_*` variables are
+visible, and `startTelemetry()` runs before `NestFactory.create()`. Auto-instrumentation
+must patch modules before they are used, so do not reorder these imports.
 
 Notable tuning:
 
-- Batch export settings scale up in production (bigger queues/batches,
-  longer export intervals) vs. development (small, fast, easier to see
-  spans quickly while developing).
-- `fs` and `dns` instrumentation are disabled — high-volume, low-signal.
-- HTTP instrumentation ignores `/health`, `/metrics`, `/favicon.ico` so
-  probe/scrape traffic doesn't pollute traces.
-- Graceful shutdown (`SIGTERM`/`SIGINT`) flushes pending spans/metrics
-  before exit, with a 10s hard timeout so shutdown can't hang forever.
+- Batch export settings scale up in production (bigger queues and batches, longer
+  intervals) versus development (small and fast, so spans show up quickly).
+- `fs` and `dns` instrumentation are disabled: high volume, low signal.
+- The HTTP instrumentation ignores `/health`, `/livez`, `/readyz`, `/metrics` and
+  `/favicon.ico`, so probe traffic does not pollute traces.
+- **Shutdown.** The file registers no signal handlers and never calls `process.exit()`
+  (that would kill in-flight requests before Nest finished them). Instead
+  `GracefulShutdownModule.forRoot({ cleanup })` in `CoreModule` calls
+  `shutdownTelemetry()` after in-flight requests have drained, flushing spans and metrics
+  with a 10 s hard timeout.
 
-Set `OTEL_SDK_DISABLED=true` to fully disable (useful for local dev
-without the observability stack running, or in CI — the workflow in this
-repo sets it).
+Set `OTEL_SDK_DISABLED=true` to disable the SDK (CI and the e2e config do).
+`APP_LOG_SERVICE=opentelemetry` additionally ships logs over OTLP.
 
 ### Local observability stack
 
-`docker-compose.yaml`'s `otel-lgtm` service (Grafana `otel-lgtm` image)
-bundles Grafana + Loki (logs) + Tempo (traces) + Prometheus (metrics) with
-zero external config — traces/metrics land via OTLP on `4317`/`4318`,
-Grafana's on `${GRAFANA_PORT}` (default `3001`). Anonymous admin access is
-enabled for local convenience only (`GF_AUTH_ANONYMOUS_ENABLED=true` in
-`docker-compose.yaml`) — never do this outside local dev.
+The `otel-lgtm` service in `docker-compose.yaml` (`grafana/otel-lgtm`) bundles Grafana,
+Loki (logs), Tempo (traces) and Prometheus (metrics) behind one OTLP receiver on `4317`
+(gRPC) and `4318` (HTTP). Point the app at it with
+`OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318` (uncomment it in `.env`); Grafana is on
+`http://localhost:3001` (`GRAFANA_PORT`). Anonymous admin access is enabled for local
+convenience only.
 
-A direct-scrape `/metrics` endpoint is also mentioned in the project's
-feature list for setups that run Prometheus scraping rather than the OTLP
-collector pipeline — check `core/observability/` for the current wiring
-if you need this without the full LGTM stack.
+The compose file also runs **RedisInsight** (`http://localhost:5540`; add a database with
+host `valkey`, port `6379`) to browse the cache, rate-limit and queue keys, and **Mailpit**
+(`http://localhost:8025`) for outgoing email. Valkey and Mailpit are plain containers:
+neither is configured to expose Prometheus metrics, and nothing scrapes them.
 
 ## Adding your own spans/metrics
 

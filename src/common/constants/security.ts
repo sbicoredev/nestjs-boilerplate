@@ -17,9 +17,29 @@ export const CORS_METHODS = [
   "HEAD",
 ];
 
-// CSP directives are configured to allow resources needed for API documentation
-// (Swagger UI, Scalar) while maintaining security against XSS attacks.
-export const HELMET_OPTIONS: Readonly<HelmetOptions> = {
+/**
+ * Strict CSP for the JSON API, applied to every route except the
+ * development-only docs UI. An API never needs to load or embed anything,
+ * so everything is denied.
+ */
+export const API_HELMET_OPTIONS: Readonly<HelmetOptions> = {
+  contentSecurityPolicy: {
+    useDefaults: false,
+    directives: {
+      defaultSrc: [`'none'`],
+      baseUri: [`'none'`],
+      formAction: [`'none'`],
+      frameAncestors: [`'none'`],
+    },
+  },
+};
+
+/**
+ * Permissive CSP for the API docs UI (Scalar), which needs inline scripts,
+ * eval and CDN assets. Only ever applied to the docs path, and only when
+ * the docs are mounted (development).
+ */
+export const DOCS_HELMET_OPTIONS: Readonly<HelmetOptions> = {
   crossOriginEmbedderPolicy: false,
   contentSecurityPolicy: {
     directives: {

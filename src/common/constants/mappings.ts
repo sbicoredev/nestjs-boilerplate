@@ -33,5 +33,9 @@ export const EMAIL_TEMPLATE_MAP = {
 export const EMAIL_PROVIDER_MAP = {
   smtp: "smtp",
   sendgrid: "sendgrid",
-  ses: "ses",
+} as const;
+
+export const USER_ROLE_MAP = {
+  user: "user",
+  admin: "admin",
 } as const;

@@ -1,6 +1,6 @@
 import { Module } from "@nestjs/common";
 import { APP_GUARD } from "@nestjs/core";
-import { seconds, ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";
+import { seconds, ThrottlerModule } from "@nestjs/throttler";
 import { RedisModule, RedisToken } from "@nestjs-redis/client";
 import { RedisThrottlerStorage } from "@nestjs-redis/throttler-storage";
 
@@ -8,6 +8,8 @@ import { REDIS_RATELIMITER_CONN } from "~/common/constants/redis.js";
 import type { Configurations } from "~/common/types.js";
 import { ratelimiterConfig } from "~/configs/ratelimiter.config.js";
 import { redisConfig } from "~/configs/redis.config.js";
+
+import { FailOpenThrottlerGuard } from "./fail-open-throttler.guard.js";
 
 @Module({
   imports: [
@@ -21,6 +23,10 @@ import { redisConfig } from "~/configs/redis.config.js";
       ) => ({
         options: {
           url: `${redisConfigs.url}/${ratelimiterConfigs.ratelimitDB}`,
+          // Fail fast while Redis is unreachable instead of queueing the
+          // command until the connection returns (which made every request
+          // hang for seconds during an outage).
+          disableOfflineQueue: true,
         },
       }),
     }),
@@ -46,7 +52,7 @@ import { redisConfig } from "~/configs/redis.config.js";
   providers: [
     {
       provide: APP_GUARD,
-      useClass: ThrottlerGuard,
+      useClass: FailOpenThrottlerGuard,
     },
   ],
 })

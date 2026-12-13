@@ -16,11 +16,14 @@ request path, far from the actual missing config.
 Every configuration domain (`app`, `database`, `redis`, `cache`,
 `ratelimiter`, `email`) is a `class-validator`-decorated class in
 `src/configs/`, registered via `@nestjs/config`'s `registerAs()`, and
-validated synchronously at boot (`validatedConfig()` — `plainToInstance` +
-`validateSync`, throwing on any failure). `ConfigModule` is configured
-with `skipProcessEnv: true`, reading only from a specific `.env` file
-(`.env.test.local` under `NODE_ENV=test`, else `.env`) — no ambient shell
-env vars leak in.
+validated synchronously at boot (`validatedConfig(process.env, ...)` —
+`plainToInstance` + `validateSync`, throwing on any failure). The domains are `app`,
+`database`, `redis`, `cache`, `ratelimiter`, `email`, `auth` and `queue`. The env file
+(`.env.test.local` under `NODE_ENV=test`, else `.env`) is loaded into `process.env` by
+`loadEnv()` **without overriding variables that are already set**, so real environment
+variables (containers, CI) always win over the file. `ConfigModule` itself keeps
+`skipProcessEnv: true`, which only stops `ConfigService.get("RAW_KEY")` from exposing raw
+variables: all access goes through the typed domain objects.
 
 ## Alternatives considered
 
@@ -45,14 +48,11 @@ env vars leak in.
 - **Harder**: adding a config value is a few more steps than
   `process.env.X` (class field + decorators + `.env.example` entry +
   spec) — deliberate friction in exchange for the above guarantee.
-- **Forecloses**: reading config from anywhere other than the designated
-  `.env` file at the designated path — CI and any other automation must
-  write an actual env file rather than relying on job-level environment
-  variables (see `.github/workflows/ci.yaml`).
+- **Forecloses**: reading raw variables through `ConfigService`; every setting needs a
+  typed field in a config class.
 
 ## Revisit when
 
-If config sourcing needs to support something `skipProcessEnv: true`
-can't (e.g. pulling from a secrets manager at boot rather than a
-mounted/generated file) — at that point, the loader mechanism (not the
-per-domain class structure) is what needs to change.
+If config must come from somewhere other than `process.env` (for example a secrets
+manager fetched at boot) — then the loader (`loadEnv()`), not the per-domain class
+structure, is what changes.

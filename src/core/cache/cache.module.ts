@@ -1,7 +1,6 @@
 import { createKeyv, Keyv } from "@keyv/redis";
 import { CacheModule as NestCacheModule } from "@nestjs/cache-manager";
 import { Global, Module } from "@nestjs/common";
-import { APP_INTERCEPTOR } from "@nestjs/core";
 import { CacheableMemory } from "cacheable";
 
 import type { Configurations } from "~/common/types.js";
@@ -9,13 +8,19 @@ import { cacheConfig } from "~/configs/cache.config.js";
 import { redisConfig } from "~/configs/redis.config.js";
 
 import { CacheService } from "./cache.service.js";
-import { HttpCacheInterceptor } from "./http-cache.interceptor.js";
 
 /**
  * Module that provides a two-level caching system.
  *
  * Level 1 - In-Memory Cache (CacheableMemory)
  * Level 2 - Redis Cache
+ *
+ * The opt-in HttpCacheInterceptor (nothing is cached over HTTP unless a
+ * route is decorated with `@HttpCache()`) is registered in AppModule, next
+ * to ClassSerializerInterceptor, because their relative order matters.
+ *
+ * NOTE: cache-manager 7 is built on Keyv 5, so `@keyv/redis` must stay on
+ * 5.x. With 6.x (Keyv 6) `wrap()` silently never hits the cache.
  */
 @Global()
 @Module({
@@ -35,19 +40,24 @@ import { HttpCacheInterceptor } from "./http-cache.interceptor.js";
               lruSize: cacheConfigs.lruSize,
             }),
           }),
-          createKeyv(`${redisConfigs.url}/${cacheConfigs.cacheDB}`, {
-            throwOnConnectError: true,
-            throwOnErrors: true,
-            connectionTimeout: redisConfigs.connectTimeout * 1000,
-          }),
+          createKeyv(
+            {
+              url: `${redisConfigs.url}/${cacheConfigs.cacheDB}`,
+              // Fail fast while Redis is unreachable rather than queueing
+              // commands; CacheService is fail-open and treats it as a miss.
+              disableOfflineQueue: true,
+            },
+            {
+              throwOnConnectError: true,
+              throwOnErrors: true,
+              connectionTimeout: redisConfigs.connectTimeout * 1000,
+            }
+          ),
         ],
       }),
     }),
   ],
-  providers: [
-    CacheService,
-    { provide: APP_INTERCEPTOR, useClass: HttpCacheInterceptor },
-  ],
+  providers: [CacheService],
   exports: [CacheService],
 })
 export class CacheModule {}

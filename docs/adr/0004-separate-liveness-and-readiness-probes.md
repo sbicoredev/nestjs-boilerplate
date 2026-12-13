@@ -26,7 +26,15 @@ Three distinct endpoints (`HealthController`):
   determines whether this instance can serve traffic correctly).
 - **`/health`** — the full diagnostic: Postgres, Redis (rate-limiter
   connection), and memory heap. For dashboards/manual diagnosis, not
-  wired to a specific probe type.
+  wired to a specific probe type. It returns 503 when any indicator is down, including
+  the rate-limit Redis (by design: it is a diagnostic).
+
+All three are served at the **server root** (outside `APP_ROUTE_PREFIX`), are `@Public()`
+(no token), `@SkipThrottle()` (never rate limited, so a Redis outage cannot block them),
+and get no request-id logging. The 503 body is a Problem Details document with the
+per-indicator `checks`. See also
+[ADR-0007](./0007-fail-open-redis-dependencies.md): a Redis outage keeps `/livez` and
+`/readyz` at 200.
 
 ## Alternatives considered
 

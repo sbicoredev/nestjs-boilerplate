@@ -2,192 +2,184 @@
 
 [![CI](https://github.com/sbicoredev/nestjs-boilerplate/actions/workflows/ci.yaml/badge.svg)](https://github.com/sbicoredev/nestjs-boilerplate/actions/workflows/ci.yaml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Node.js](https://img.shields.io/badge/node-24.x-brightgreen.svg)](https://nodejs.org)
+[![Node.js](https://img.shields.io/badge/node-26.15.0-brightgreen.svg)](https://nodejs.org)
 
-A production-grade NestJS starter for backend services — built with observability, resilience, and operational readiness in from day one, not bolted on later.
+A production-grade NestJS 12 starter for backend services, built with authentication, observability, resilience and operational readiness in from day one rather than bolted on later.
 
-Instead of a bare `nest new` scaffold, this ships with config validation, a two-tier cache, Redis-backed rate limiting, request-correlated structured logging, distributed tracing/metrics with a full local Grafana stack, i18n, email, and health checks already wired together — so new feature work can start immediately instead of re-solving the same infrastructure problems every project needs.
+Instead of a bare `nest new` scaffold, this ships with JWT authentication, a background job queue, validated config, a two-tier cache, Redis-backed rate limiting, request-correlated structured logging, OpenTelemetry tracing/metrics, i18n, email and health probes, all wired together, so feature work can start immediately.
 
-📖 **Full documentation:** [`docs/`](./docs/README.md) — architecture, per-subsystem guides, and [ADRs](./docs/adr/) for the notable decisions baked into this starter.
+📖 **Full documentation:** [`docs/`](./docs/README.md): architecture, per-subsystem guides, and [ADRs](./docs/adr/) for the decisions baked into this starter.
 
 ## Features
 
-- **PostgreSQL via TypeORM** — connection pooling, SSL, and dev-only schema sync configured through the same typed config layer, with real migrations (not just schema sync) for anything beyond local dev.
-- **Two-tier caching** — in-memory (LRU) + Redis, behind one small `CacheService`, with a centralized cache-key registry.
-- **Redis-backed rate limiting** — global request throttling via `@nestjs/throttler`, on its own dedicated Redis connection.
-- **Request context & correlation** — every request gets an ID (from `x-request-id` or generated), available anywhere via DI and threaded through every log line and trace.
-- **Structured logging** — (Pino) with request-ID correlation and automatic secret redaction (auth headers, tokens, passwords).
-- **Distributed tracing & metrics** — OpenTelemetry auto-instrumentation, OTLP export, with a ready-to-run local observability stack (Grafana + Loki + Tempo + Prometheus) _and_ a direct-scrape `/metrics` endpoint for setups that don't run the collector stack.
-- **Global error handling** — consistent `ProblemDetails` shape across all errors and validation failures
-- **Health checks** — `/health` (full: Postgres, Redis, memory), `/readyz` (Postgres only — k8s-probe ready), `/livez` (static; liveness intentionally doesn't check dependencies).
-- **Internationalization** — `nestjs-i18n` with query/header-based locale resolution and generated TypeScript types for translation keys.
-- **Validated configuration** — per-domain config classes (`class-validator`), fail-fast on boot if env vars are missing/invalid
-- **Email** — working `EmailService.send()` today, over SMTP in dev (via Mailpit) or SendGrid in production (`EMAIL_PROVIDER=sendgrid`, via SMTP relay — no extra SDK dependency).
-- **OpenAPI docs** — via Scalar, auto-generated from DTOs (dev only)
-- **Security defaults** — Helmet, configurable CORS, trusted-proxy config (actually enforced — see [`SECURITY.md`](SECURITY.md)), global validation with a strict whitelist policy, gzip/Brotli response compression.
-- **Graceful shutdown** — in non-development environments.
-- **Biome/Ultracite** — linting & formatting, Husky + lint-staged + commitlint (Conventional Commits)
-- **Testing** — Vitest unit + supertest e2e testing set up out of the box, run automatically on every PR via GitHub Actions CI
-- **Docker** — a production `Dockerfile` for the app itself, plus Docker Compose for local infra: Postgres, Redis, RedisInsight, Mailpit, and an observability stack
-
-> ⚠️ **Not yet included:** authentication. The OpenAPI setup already reserves bearer/API-key security schemes for it, but no guards, strategies, or user model exist yet — that's the next thing most projects built on this starter will need to add.
+- **Authentication** — register, login, refresh, logout, email verification and password reset. Short-lived stateless access JWTs, database-backed rotating refresh tokens with reuse detection, scrypt password hashing, `user`/`admin` roles. Every route is private unless marked `@Public()`. See [Authentication](docs/authentication.md).
+- **Background jobs** — BullMQ on Redis. Verification and reset emails are queued and retried with backoff; the worker can run in the API process or as its own deployment. See [Queues](docs/queues.md).
+- **PostgreSQL via TypeORM** — pooling, TLS, explicit migrations (never run at boot), a CI drift check, an idempotent admin seed, soft deletes, UUIDv7 primary keys.
+- **Two-tier caching** — in-memory LRU + Redis behind `CacheService` (fail-open), plus an opt-in `@HttpCache()` for whole-response caching.
+- **Rate limiting** — global `@nestjs/throttler` on its own Redis connection, stricter limits on auth routes, fail-open when Redis is down.
+- **Request context & structured logging** — Pino with request-ID correlation, secret redaction, and stack traces on every logged 5xx.
+- **Tracing & metrics** — OpenTelemetry auto-instrumentation exported over OTLP (push), with a local Grafana LGTM stack in `docker-compose.yaml`.
+- **Error handling** — one RFC 9457 Problem Details shape for every error and validation failure.
+- **Health probes** — `/livez` (static), `/readyz` (Postgres) and `/health` (Postgres, Redis, memory), served at the server root, outside the API prefix.
+- **Validated configuration** — one typed config class per domain, fail-fast at boot; placeholder secrets are rejected in production and staging.
+- **Pagination convention** — `PaginationQueryDto` / `Paginated<T>` / `@ApiPaginatedResponse()`.
+- **i18n** — `nestjs-i18n` with generated key types.
+- **Email** — Handlebars templates over SMTP (Mailpit locally) or SendGrid's SMTP relay.
+- **OpenAPI docs** — Scalar UI at `/docs`, mounted in development only.
+- **Security defaults** — strict Helmet CSP for the API, configurable CORS, explicit trust-proxy, whitelist validation, compression. See [`SECURITY.md`](SECURITY.md).
+- **Graceful shutdown** — always on: stops accepting work, drains in-flight requests, closes the queue worker, flushes telemetry.
+- **Tooling** — Biome via Ultracite, Husky + lint-staged + commitlint, Vitest unit and supertest e2e, a Makefile, GitHub Actions CI and CodeQL, Dependabot.
+- **Docker** — a multi-stage production `Dockerfile` and a Compose stack: Postgres, Valkey, RedisInsight, Mailpit, Grafana LGTM, plus optional `migrate` and `app` services.
 
 ## Tech stack
 
-| Concern                       | Choice                                                              |
-| ----------------------------- | ------------------------------------------------------------------- |
-| Framework                     | [NestJS](https://nestjs.com) 11 (Express)                           |
-| Language                      | TypeScript (strict)                                                 |
-| Package manager               | [pnpm](https://pnpm.io)                                             |
-| Database                      | PostgreSQL + TypeORM                                                |
-| Cache                         | `cache-manager` + `cacheable` + `@keyv/redis` (Redis-backed)        |
-| Rate limiting                 | `@nestjs/throttler` + `@nestjs-redis/throttler-storage`             |
-| Logging                       | `nestjs-pino` (structured JSON, pretty-printed in dev)              |
-| Tracing / Metrics             | OpenTelemetry SDK, OTLP export                                      |
-| Observability backend (local) | Grafana, Loki, Tempo, Prometheus                                    |
-| i18n                          | `nestjs-i18n`                                                       |
-| Email                         | `@nestjs-modules/mailer` + Handlebars, Mailpit (local)              |
-| API docs                      | `@nestjs/swagger` + Scalar                                          |
-| Validation                    | `class-validator` / `class-transformer`                             |
-| Health checks                 | `@nestjs/terminus`                                                  |
-| Security                      | `helmet`, CORS, global `ValidationPipe`                             |
-| Testing                       | Vitest + Supertest                                                  |
-| Lint/format                   | [Biome](https://biomejs.dev) via [Ultracite](https://ultracite.dev) |
-| Git hooks                     | Husky, Commitlint (Conventional Commits), lint-staged               |
-| Containers                    | Docker / docker-compose                                             |
+| Concern                       | Choice                                                                                                                             |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Framework                     | [NestJS](https://nestjs.com) 12 (Express)                                                                                          |
+| Language                      | TypeScript 7 for type-checking, TypeScript 6 for the Nest CLI build ([ADR-0005](docs/adr/0005-typescript-7-and-6-side-by-side.md)) |
+| Runtime / package manager     | Node.js 26.15.0, [pnpm](https://pnpm.io) 12.29.0 (pinned in `package.json`)                                                        |
+| Database                      | PostgreSQL 18 + TypeORM                                                                                                            |
+| Auth                          | `@nestjs/jwt`, scrypt (`node:crypto`)                                                                                              |
+| Queue                         | BullMQ + `@nestjs/bullmq`                                                                                                          |
+| Cache                         | `cache-manager` + `cacheable` + `@keyv/redis`                                                                                      |
+| Rate limiting                 | `@nestjs/throttler` + `@nestjs-redis/throttler-storage`                                                                            |
+| Redis (local)                 | Valkey (Redis-compatible)                                                                                                          |
+| Logging                       | `nestjs-pino` (JSON, pretty-printed in dev)                                                                                        |
+| Tracing / metrics             | OpenTelemetry SDK, OTLP export                                                                                                     |
+| Observability backend (local) | `grafana/otel-lgtm`                                                                                                                |
+| i18n                          | `nestjs-i18n`                                                                                                                      |
+| Email                         | `@nestjs-modules/mailer` + Handlebars, Mailpit (local)                                                                             |
+| API docs                      | `@nestjs/swagger` + Scalar                                                                                                         |
+| Validation                    | `class-validator` / `class-transformer`                                                                                            |
+| Health checks                 | `@nestjs/terminus`                                                                                                                 |
+| Testing                       | Vitest + Supertest                                                                                                                 |
+| Lint/format                   | [Biome](https://biomejs.dev) via [Ultracite](https://ultracite.dev)                                                                |
+| Git hooks                     | Husky, Commitlint (Conventional Commits), lint-staged                                                                              |
 
 ## Project structure
 
 ```text
 src/
-├── main.ts                   # bootstrap: OTel init, security, versioning, global pipes/filters
-├── app.module.ts             # root module
+├── main.ts                   # bootstrap: telemetry, create app, configureApp(), listen
+├── app.setup.ts              # configureApp(): prefix, versioning, CORS, Helmet, docs, shutdown
+├── app.module.ts             # root module, global pipe / interceptors / filter
 ├── configs/                  # one validated, typed config class per domain
-├── common/                   # shared constants, decorators, DTOs, utils, global types
+├── common/                   # constants, decorators, DTOs (pagination), base entity, utils
 ├── core/                     # cross-cutting infrastructure, imported once via CoreModule
-│   ├── cache/                # two-tier cache (in-memory + Redis)
-│   ├── database/             # TypeORM setup (the app's actual DB connection)
-│   ├── email/                # mailer + Handlebars templates + EmailService
-│   ├── filters/              # global exception handling
-│   ├── http-context/         # request-scoped context (request ID, etc.)
+│   ├── cache/                # two-tier cache, CacheService, opt-in HTTP cache
+│   ├── database/             # TypeORM module + standalone DataSource for the CLI
+│   ├── email/                # EmailQueue (producer), EmailProcessor (worker), EmailService, templates
+│   ├── filters/              # global exception filter (Problem Details)
+│   ├── http-context/         # request-scoped context (request ID)
 │   ├── internationalization/ # i18n setup + translation files
-│   ├── observability/        # OpenTelemetry (OTLP + direct-scrape /metrics) + Pino logging
-│   └── ratelimiter/          # Redis-backed rate limiting
-├── modules/                  # feature modules — this is where product work happens
-│   ├── health/               # liveness/readiness/health endpoints
-│   └── todo/                 # reference CRUD module — copy this pattern for new features
-database/                     # standalone TypeORM CLI: migrations (not part of the app's own DI graph)
-test/                         # e2e tests
-
-Dockerfile                       # multi-stage production image for the app itself
-.github/workflows/ci.yaml        # lint/typecheck/unit always; e2e against real Postgres/Redis
-.github/dependabot.yaml
+│   ├── observability/        # OpenTelemetry + Pino logging
+│   ├── queue/                # BullMQ connection
+│   └── ratelimiter/          # Redis-backed, fail-open rate limiting
+├── database/                 # migrations/ and seeds/ (run by the CLI, not by the app's DI graph)
+└── modules/                  # feature modules: where product work happens
+    ├── auth/                 # register, login, refresh, logout, verify, reset; guards
+    ├── users/                # user entity, admin-only user management
+    ├── health/               # /livez /readyz /health
+    └── todo/                 # reference CRUD module: copy this pattern
+test/                         # e2e tests and helpers
+scripts/check-pins.sh         # verifies that every Node/pnpm pin agrees
+Dockerfile                    # multi-stage production image
+docker-compose.yaml           # local infrastructure (+ optional app and migrate profiles)
+.github/                      # CI, CodeQL, Dependabot, shared setup action
 ```
 
 ## Prerequisites
 
-- Node.js (LTS) and [pnpm](https://pnpm.io/installation)
-- Docker + Docker Compose (for local Postgres, Redis, mail testing, and the observability stack)
+- Node.js 26.15.0 and pnpm 12.29.0 (`.node-version`, `package.json` `packageManager`; `make doctor` checks them)
+- Docker + Docker Compose, for local Postgres, Valkey, Mailpit and the observability stack
+- `make` (optional: every target wraps a `pnpm` script or `docker` command)
 
 ## Getting started
 
 ```bash
-# 1. Clone the repository
 git clone https://github.com/sbicoredev/nestjs-boilerplate.git
 cd nestjs-boilerplate
 
-# 2. Install dependencies
-pnpm install
-
-# 3. Copy environment variables and adjust as needed
-cp .env.example .env
-
-# 4. Start local infrastructure (Postgres, Redis, RedisInsight, Mailpit, observability stack)
-pnpm run docker:up
-
-# 5. Run database migrations
-pnpm run migration:run
-
-# 6. Start the app in watch mode
-pnpm run start:dev
+make setup          # check toolchain, install deps, create .env and .env.test.local
+make docker-up      # Postgres, Valkey, RedisInsight, Mailpit, Grafana LGTM
+make migration-run  # create the schema (the app never migrates at boot)
+make seed           # optional: create the admin user from SEED_ADMIN_*
+make dev            # watch mode
 ```
 
-The app starts on the port set by `APP_PORT` (default `3000`), under the route prefix set by `APP_ROUTE_PREFIX` (default `/api`).
+Without `make`, the same steps are `pnpm install`, `cp .env.example .env`, `pnpm run docker:up`, `pnpm run migration:run`, `pnpm run seed`, `pnpm run start:dev`. Run `make help` for every target.
 
-With `DB_SYNC=true` (the `.env.example` default), the schema is created automatically for local dev. For anything beyond local dev, use real migrations instead — (`pnpm run migration:run`).
-
-Running the e2e suite locally also needs a `.env.test.local` (git-ignored) — copy the template first: `cp .env.test.local.example .env.test.local`.
+The app listens on `APP_PORT` (default `3000`) under the route prefix `APP_ROUTE_PREFIX` (default `/api`). `DB_SYNC` defaults to `false`: the schema is created by migrations only.
 
 Once running:
 
 - **API docs (Scalar):** `http://localhost:3000/docs` (development only)
-- **Health check:** `http://localhost:3000/health`
-- **Mailpit (local email inbox):** `http://localhost:8025`
-- **RedisInsight:** `http://localhost:<REDIS_INSIGHT_PORT>`
-- **Grafana:** `http://localhost:<GRAFANA_PORT>` (traces, logs, and metrics, pre-correlated by request ID)
+- **Liveness / readiness / health:** `http://localhost:3000/livez`, `/readyz`, `/health` (not under `/api`)
+- **Mailpit (verification and reset emails):** `http://localhost:8025`
+- **RedisInsight:** `http://localhost:5540` (add a database: host `valkey`, port `6379`)
+- **Grafana (traces, logs, metrics):** `http://localhost:3001`
+
+Try it: `POST /api/auth/register`, open the verification email in Mailpit, `POST /api/auth/login`, then call `/api/todos` with the access token.
 
 ## Environment variables
 
-All configuration is validated at startup — see `.env.example` for the full list with inline descriptions, grouped as:
+All configuration is validated at startup; see [`.env.example`](.env.example) for the full list with descriptions. Real environment variables always win over the env file. Groups: application, database, Redis, cache, rate limiting, authentication (JWT secrets/TTLs, `FRONTEND_URL`), queue, seed, observability, email. See [Configuration](docs/configuration.md).
 
-- **Application** — name, port, route prefix, CORS origins, trust proxy, log level/service, fallback language
-- **Database** — connection URL, SSL, pool size, dev-only schema sync
-- **Redis** — connection URL, timeout
-- **Cache** — TTL, in-memory LRU size, logical DB index
-- **Rate limiting** — enabled flag, window, limit, block duration, logical DB index
-- **Email** — provider, sender identity, SMTP URL
-
-`.env.docker` holds the matching local defaults consumed by `docker-compose.yaml` (ports, credentials for Postgres/Redis/Grafana).
+- `.env.example` — local development (copy to `.env`)
+- `.env.test.local.example` — e2e tests (copy to `.env.test.local`)
+- `.env.docker` — the `app`/`migrate` Compose services (service hostnames; secrets come from your shell or `.env`)
 
 ## Available scripts
 
-| Command                              | Purpose                                                         |
-| ------------------------------------ | --------------------------------------------------------------- |
-| `pnpm run start:dev`                 | Start the app in watch mode                                     |
-| `pnpm run start:debug`               | Start with the Node debugger attached                           |
-| `pnpm run build`                     | Compile to `dist/`                                              |
-| `pnpm run start:prod`                | Run the compiled app                                            |
-| `pnpm run typecheck`                 | Type-check without emitting                                     |
-| `pnpm run lint`                      | Lint/format check (Biome via Ultracite)                         |
-| `pnpm run lint:fix`                  | Auto-fix lint/format issues                                     |
-| `pnpm run test`                      | Unit tests                                                      |
-| `pnpm run test:watch`                | Unit tests, watch mode                                          |
-| `pnpm run test:cov`                  | Unit tests with coverage                                        |
-| `pnpm run test:e2e`                  | End-to-end tests                                                |
-| `pnpm run migration:generate <path>` | Generate a migration from entity changes (needs a reachable DB) |
-| `pnpm run migration:create <path>`   | Create an empty migration file to hand-write                    |
-| `pnpm run migration:run`             | Apply pending migrations                                        |
-| `pnpm run migration:revert`          | Roll back the last applied migration                            |
-| `pnpm run migration:show`            | List migrations and their status                                |
-| `pnpm run docker:up`                 | Start local infra + observability stack                         |
-| `pnpm run docker:down`               | Stop local infra                                                |
+| Command                                | Purpose                                                   |
+| -------------------------------------- | --------------------------------------------------------- |
+| `pnpm run start:dev`                   | Start the app in watch mode                               |
+| `pnpm run start:debug`                 | Watch mode with the Node inspector                        |
+| `pnpm run build`                       | Compile to `dist/` (also copies i18n and email assets)    |
+| `pnpm run start:prod`                  | Run the compiled app                                      |
+| `pnpm run typecheck`                   | Type-check `src/` and `test/` (TypeScript 7)              |
+| `pnpm run lint` / `lint:fix`           | Biome via Ultracite                                       |
+| `pnpm run test`                        | Unit tests                                                |
+| `pnpm run test:cov`                    | Unit tests with coverage thresholds                       |
+| `pnpm run test:e2e`                    | End-to-end tests (needs Postgres + Redis)                 |
+| `pnpm run migration:generate <path>`   | Generate a migration from entity changes                  |
+| `pnpm run migration:create <path>`     | Create an empty migration                                 |
+| `pnpm run migration:run`               | Apply pending migrations                                  |
+| `pnpm run migration:revert`            | Roll back the last migration                              |
+| `pnpm run migration:show`              | List migrations and their status                          |
+| `pnpm run migration:check`             | Exit non-zero if entities and migrations have drifted     |
+| `pnpm run migration:run:prod`          | Apply migrations from `dist/` with plain `node` (no tsx)  |
+| `pnpm run seed` / `seed:prod`          | Create the admin user (idempotent) from `src/` or `dist/` |
+| `pnpm run docker:up` / `down` / `logs` | Manage the local infrastructure                           |
 
 ## Testing
 
 ```bash
-pnpm run test        # unit tests — no external services needed
-pnpm run test:e2e    # end-to-end tests — needs Postgres + Redis running (pnpm run docker:up)
-pnpm run test:cov    # coverage report
+make check     # lint + typecheck + unit tests, no services needed
+make cov       # unit tests with coverage thresholds
+make e2e       # needs Postgres + Redis; applies migrations to the test database first
+make ci        # everything CI runs, except the Docker jobs
 ```
 
-E2e tests run against a real database and Redis instance rather than mocks, and run serially since every test file shares that one instance of each. Requires a local `.env.test.local` (copy `.env.test.local.example`)
+E2e tests run against a real database and Redis, serially. They need a git-ignored `.env.test.local` (`make setup` creates it from `.env.test.local.example`). See [Testing](docs/testing.md).
 
 ## Deployment
 
 ```bash
-docker build -t nestjs-boilerplate:local .
+make docker-build                      # production image
+docker compose --profile app up -d     # migrations, then the app (needs real JWT secrets)
 ```
 
-A multi-stage `Dockerfile` builds a production image for the app itself (separate from `docker-compose.yaml`, which only provisions local _dependencies_). CI (`.github/workflows/ci.yaml`) runs lint/typecheck/unit tests on every PR, plus e2e tests against real Postgres/Redis service containers.
+The image runs plain `node dist/main.js` as an unprivileged user under `tini`, with production dependencies only. Migrations run as a separate step (`node node_modules/typeorm/cli.js -d dist/core/database/data-source.js migration:run`), never at app boot. See [Deployment](docs/deployment.md).
 
 ## Code quality & git workflow
 
-- Formatting and linting are handled by **Biome** (via the Ultracite preset) — there's no ESLint or Prettier config here. Run `pnpm run lint` or `pnpm run lint:fix`.
+- **Biome** (via Ultracite) does linting and formatting; there is no ESLint or Prettier config. Run `make lint` or `make lint-fix`.
 - **Commit messages** follow [Conventional Commits](https://www.conventionalcommits.org/), enforced by Commitlint.
-- **Branch names** must match `<type>/<description>` (`feature`, `hotfix`, `bugfix`, `refactor`, `test`, `chore`, or `docs`), enforced by a pre-commit hook — e.g. `feature/user-profile`, `bugfix/cache-ttl`.
-- `lint-staged` auto-fixes staged files at commit time.
+- **Branch names** must be `main` or `<type>/<description>` (`feature`, `hotfix`, `bugfix`, `refactor`, `test`, `chore`, `docs`), enforced by the pre-commit hook.
+- **Pre-push** runs the type-check and the unit tests.
 
-See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the full contribution workflow, and [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) for community standards.
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
 
 ## License
 

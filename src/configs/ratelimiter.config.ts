@@ -33,6 +33,17 @@ export class RatelimiterConfig {
   @IsOptional()
   blockDuration: number = 60;
 
+  /**
+   * When the rate-limit store (Redis) is unreachable: `true` lets requests
+   * through (and logs a warning); `false` rejects them with a 500. Either
+   * way /livez and /readyz are never throttled. See ADR-0007.
+   */
+  @Expose({ name: "RATE_LIMIT_FAIL_OPEN" })
+  @IsBoolean()
+  @AsBoolean()
+  @IsOptional()
+  failOpen: boolean = true;
+
   @Expose({ name: "RATE_LIMIT_DB" })
   @Max(100)
   @Min(0)

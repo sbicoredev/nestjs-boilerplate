@@ -44,14 +44,20 @@ describe("EmailConfig", () => {
     ).toThrow(CONFIG_VALIDATION_FAILED);
   });
 
-  it("accepts provider=smtp and provider=ses without a SendGrid key", () => {
-    for (const provider of ["smtp", "ses"]) {
+  it("accepts provider=smtp without a SendGrid key", () => {
+    for (const provider of ["smtp"]) {
       const config = validatedConfig(
         { ...baseEnv, EMAIL_PROVIDER: provider },
         EmailConfig
       );
       expect(config.provider).toBe(provider);
     }
+  });
+
+  it("rejects provider=ses, which was never implemented", () => {
+    expect(() =>
+      validatedConfig({ ...baseEnv, EMAIL_PROVIDER: "ses" }, EmailConfig)
+    ).toThrow(CONFIG_VALIDATION_FAILED);
   });
 
   it("accepts provider=sendgrid when SENDGRID_API_KEY is also set", () => {

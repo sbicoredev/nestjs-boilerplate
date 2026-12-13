@@ -67,8 +67,39 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       ...(extensions || {}),
     };
 
+    if (problemDetails.status >= HttpStatus.INTERNAL_SERVER_ERROR) {
+      this.logServerError(exception, problemDetails, req, requestUrl);
+    }
+
     httpAdapter.setHeader(res, "Content-Type", PROBLEM_DETAILS_CONTENT_TYPE);
     httpAdapter.reply(res, problemDetails, problemDetails.status);
+  }
+
+  /**
+   * Every 5xx is a bug or an outage, and the response deliberately hides
+   * the cause from the client — so the cause must reach the logs, with the
+   * stack and the request id needed to find the matching request.
+   * (Failed health checks log their own, more specific, message.)
+   */
+  private logServerError(
+    exception: unknown,
+    problem: { status: number; requestId?: string },
+    req: NestRequest,
+    requestUrl: string
+  ): void {
+    if (
+      exception instanceof ServiceUnavailableException &&
+      this.asTerminusResult(exception.getResponse())
+    ) {
+      return;
+    }
+    const reason =
+      exception instanceof Error ? exception.message : String(exception);
+    const stack = exception instanceof Error ? exception.stack : undefined;
+    this.logger.error(
+      `${req.method} ${requestUrl} failed with ${problem.status} (requestId=${problem.requestId}): ${reason}`,
+      stack
+    );
   }
 
   /** Routes an exception to the handler that knows its specific shape. */
@@ -134,10 +165,12 @@ export class GlobalExceptionFilter implements ExceptionFilter {
   ): ProblemDetails {
     const healthResult = this.asTerminusResult(exception.getResponse());
 
-    this.logger.error(
-      `Health check failed: ${Object.keys(healthResult?.error ?? {}).join(", ") || "unknown indicator"}`,
-      healthResult?.details
-    );
+    if (healthResult) {
+      this.logger.error(
+        `Health check failed: ${Object.keys(healthResult.error ?? {}).join(", ") || "unknown indicator"}`,
+        healthResult.details
+      );
+    }
 
     return {
       type: "about:blank",

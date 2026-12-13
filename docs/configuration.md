@@ -2,25 +2,27 @@
 
 ## How it works
 
-Every configuration domain (`app`, `database`, `redis`, `cache`,
-`ratelimiter`, `email`) is a `class-validator`-decorated class in
-`src/configs/*.config.ts`, registered with `@nestjs/config`'s
-`registerAs()`. On boot, `CoreModule`'s `ConfigModule.forRoot()`:
+Every configuration domain is a `class-validator`-decorated class in
+`src/configs/*.config.ts`, registered with `@nestjs/config`'s `registerAs()`. Domains:
+`app`, `database`, `redis`, `cache`, `ratelimiter`, `email`, `auth`, `queue`.
 
-- reads **only** `.env` (or `.env.test.local` under `NODE_ENV=test`) — note
-  `skipProcessEnv: true`, meaning ambient shell/CI environment variables are
-  **ignored**; everything must come from the env file. This is why CI
-  writes an actual `.env.test.local` file rather than setting job-level
-  `env:` vars (see `.github/workflows/ci.yaml`).
-- runs each config class through `validatedConfig()`
-  (`common/utils/validate-config.ts`), which uses
-  `plainToInstance` + `validateSync` and **throws** — crashing the boot —
-  if anything fails validation.
-- caches the result (`cache: true`) and exposes it globally via
-  `ConfigService`.
+1. **Loading.** `loadEnv()` (`common/utils/load-env.ts`) reads the env file into
+   `process.env`: `.env`, or `.env.test.local` when `NODE_ENV=test`. It never overrides a
+   variable that is already set, so **real environment variables always win** over the
+   file, and a missing file is fine (containers configure themselves through the
+   environment). `${VAR}` references are expanded (`dotenv-expand`). The same function is
+   used by `ConfigModule`, the OpenTelemetry bootstrap (`load-env.side-effect.ts`, which
+   must be imported first), the migration `DataSource` and the seed script, so they can
+   never disagree.
+2. **Validation.** Each domain's factory runs `validatedConfig(process.env, Class)`
+   (`common/utils/validate-config.ts`: `plainToInstance` + `validateSync`), which **throws**
+   and crashes the boot when anything fails.
+3. **Access.** `ConfigModule.forRoot({ cache: true, isGlobal: true, skipProcessEnv: true })`
+   exposes the validated domains through `ConfigService`. `skipProcessEnv: true` only means
+   `ConfigService` does not hand out raw variables; code reads typed domain objects.
 
-This means a missing or malformed env var is a boot-time crash with a
-readable error, not a runtime `undefined` bug three services deep.
+A missing or malformed variable is therefore a boot-time crash with a readable message,
+not a runtime `undefined` three services deep.
 
 ## Consuming config
 
@@ -72,21 +74,22 @@ one):
 
 ## Reference: current config domains
 
-| Domain       | Token         | File                    | Key fields                                            |
-| ------------ | ------------- | ----------------------- | ----------------------------------------------------- |
-| App          | `app`         | `app.config.ts`         | environment, port, prefix, CORS, trust proxy, logging |
-| Database     | `database`    | `database.config.ts`    | `DB_URL`, pool size, `DB_ENABLE_SSL`                  |
-| Redis        | `redis`       | `redis.config.ts`       | `REDIS_URL`, connect timeout                          |
-| Cache        | `cache`       | `cache.config.ts`       | TTL, LRU size, Redis DB index                         |
-| Rate limiter | `ratelimiter` | `ratelimiter.config.ts` | enabled, TTL, limit, block duration, Redis DB index   |
-| Email        | `email`       | `email.config.ts`       | provider, from address/name, SMTP URL                 |
+| Domain       | Token         | File                    | Key fields                                                                                   |
+| ------------ | ------------- | ----------------------- | -------------------------------------------------------------------------------------------- |
+| App          | `app`         | `app.config.ts`         | environment, port, prefix, CORS, trust proxy, logging                                        |
+| Database     | `database`    | `database.config.ts`    | `DB_URL`, pool size, `DB_ENABLE_SSL`                                                         |
+| Redis        | `redis`       | `redis.config.ts`       | `REDIS_URL`, connect timeout                                                                 |
+| Cache        | `cache`       | `cache.config.ts`       | TTL, LRU size, Redis DB index                                                                |
+| Rate limiter | `ratelimiter` | `ratelimiter.config.ts` | enabled, TTL, limit, block duration, fail-open, Redis DB index                               |
+| Email        | `email`       | `email.config.ts`       | provider, from address/name, SMTP URL, SendGrid key                                          |
+| Auth         | `auth`        | `auth.config.ts`        | `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, TTLs, issuer, `FRONTEND_URL`, one-time-token TTLs |
+| Queue        | `queue`       | `queue.config.ts`       | `QUEUE_DB`, `QUEUE_PREFIX`, `QUEUE_WORKER_ENABLED`, `QUEUE_CONCURRENCY`                      |
 
 ## Notable patterns worth knowing about
 
 - **`AppConfig.corsOrigins`** goes through `resolveCorsOrigin()`, which
-  auto-adds `127.0.0.1` equivalents for any `localhost` origin and `www.`
-  variants for any `https://` origin — so you don't have to list every
-  variant by hand in `.env`.
+  auto-adds the `127.0.0.1` equivalent of any `localhost` origin. It does **not** invent
+  `www.` variants: list every origin you want to allow. The default is closed.
 - **`AppConfig.trustProxy`** goes through `resolveTrustProxy()`, parsing
   `"true"/"false"`, a bare number, a comma-separated list, or a raw string
   (CIDR/keyword like `loopback`) — passed straight to Express's `trust
@@ -95,3 +98,11 @@ proxy` setting. See [`SECURITY.md`](../SECURITY.md#trusted-proxy-app_trust_proxy
 - **`DatabaseConfig.enableSSL`** defaults to `true` (most managed Postgres
   providers require TLS); `.env.example` sets it `false` only because the
   bundled `docker-compose.yaml` Postgres doesn't terminate TLS locally.
+- **`AuthConfig`** has two cross-field rules beyond per-field validation: the two JWT
+  secrets must differ, and with `NODE_ENV` `production` or `staging` a secret containing
+  `change-me` is refused. `FRONTEND_URL` loses trailing slashes.
+- **`QUEUE_WORKER_ENABLED`** is also read directly from `process.env` by
+  `ConditionalModule.registerWhen` in `EmailModule` (module registration happens before
+  config providers exist); `false`, `0`, `no` and `off` disable the worker.
+- Env files: `.env.example` (development), `.env.test.local.example` (e2e),
+  `.env.docker` (Compose `app`/`migrate`; secrets are supplied by your shell or `.env`).

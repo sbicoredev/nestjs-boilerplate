@@ -2,13 +2,24 @@ import { Injectable, NotFoundException } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
 import { Repository } from "typeorm";
 
+import { type Paginated, paginate } from "~/common/dtos/paginated.dto.js";
 import { CacheService } from "~/core/cache/cache.service.js";
 
-import { CreateTodoDto } from "./dto/create-todo.dto.js";
-import { UpdateTodoDto } from "./dto/update-todo.dto.js";
+import type { CreateTodoDto } from "./dto/create-todo.dto.js";
+import type { ListTodosQueryDto } from "./dto/list-todos-query.dto.js";
+import type { UpdateTodoDto } from "./dto/update-todo.dto.js";
 import { Todo } from "./entities/todo.entity.js";
 import { todoErrors } from "./todo-errors.js";
 
+/**
+ * Todos belong to a user: every method takes the owner's id and only ever
+ * sees that owner's rows. Someone else's todo is indistinguishable from a
+ * missing one (404), so ids can't be probed.
+ *
+ * Caching: only the detail view is cached (per owner + id) and invalidated
+ * on every write. Lists are not cached — page/sort/filter combinations
+ * can't be invalidated by key — and are always bounded by pagination.
+ */
 @Injectable()
 export class TodoService {
   constructor(
@@ -16,77 +27,81 @@ export class TodoService {
     private readonly cacheService: CacheService
   ) {}
 
-  async create(createTodoDto: CreateTodoDto): Promise<Todo> {
-    const newTodo = this.todoRepository.create({
-      id: crypto.randomUUID(),
+  create(ownerId: string, createTodoDto: CreateTodoDto): Promise<Todo> {
+    const todo = this.todoRepository.create({
       title: createTodoDto.title,
       isCompleted: false,
-      createdAt: new Date(),
+      ownerId,
     });
-    const savedTodo = await this.todoRepository.save(newTodo);
-
-    // A new row changes what the list response should contain.
-    await this.cacheService.del({ key: "todoList" });
-
-    return savedTodo;
+    return this.todoRepository.save(todo);
   }
 
-  findAll(): Promise<Todo[]> {
-    // An empty list is a legitimate value to cache — unlike findOne below,
-    // there's no "negative result becomes permanently sticky" risk here.
-    return this.cacheService.wrap({ key: "todoList" }, () =>
-      this.todoRepository.find()
+  async findAll(
+    ownerId: string,
+    query: ListTodosQueryDto
+  ): Promise<Paginated<Todo>> {
+    const [todos, total] = await this.todoRepository.findAndCount({
+      where: {
+        ownerId,
+        ...(query.isCompleted === undefined
+          ? {}
+          : { isCompleted: query.isCompleted }),
+      },
+      order: { [query.sort]: query.order },
+      skip: query.skip,
+      take: query.limit,
+    });
+    return paginate(todos, total, query);
+  }
+
+  findOne(ownerId: string, id: string): Promise<Todo> {
+    return this.cacheService.wrap(
+      { key: "todoDetail", args: [ownerId, id] },
+      () => this.findOneOrFail(ownerId, id)
     );
   }
 
-  async findOne(id: string): Promise<Todo> {
-    const cachedTodo = await this.cacheService.get<Todo>({
-      key: "todoDetail",
-      args: [id],
-    });
-    if (cachedTodo) {
-      return cachedTodo;
+  async update(
+    ownerId: string,
+    id: string,
+    updateTodoDto: UpdateTodoDto
+  ): Promise<Todo> {
+    const todo = await this.findOneOrFail(ownerId, id);
+
+    // An empty PATCH body is a valid no-op, not an error.
+    const changes: Partial<Pick<Todo, "title" | "isCompleted">> = {};
+    if (updateTodoDto.title !== undefined) {
+      changes.title = updateTodoDto.title;
+    }
+    if (updateTodoDto.isCompleted !== undefined) {
+      changes.isCompleted = updateTodoDto.isCompleted;
+    }
+    if (Object.keys(changes).length === 0) {
+      return todo;
     }
 
-    const todo = await this.todoRepository.findOneBy({ id });
-    if (!todo) {
-      throw new NotFoundException(todoErrors.notFound(id));
-    }
+    const saved = await this.todoRepository.save(Object.assign(todo, changes));
+    await this.invalidate(ownerId, id);
+    return saved;
+  }
 
-    await this.cacheService.set({ key: "todoDetail", args: [id] }, todo);
+  /** Soft-deletes the todo and returns it. */
+  async remove(ownerId: string, id: string): Promise<Todo> {
+    const todo = await this.findOneOrFail(ownerId, id);
+    await this.todoRepository.softRemove(todo);
+    await this.invalidate(ownerId, id);
     return todo;
   }
 
-  async update(id: string, updateTodoDto: UpdateTodoDto) {
-    const updateResult = await this.todoRepository.update(
-      { id },
-      { title: updateTodoDto.title, isCompleted: updateTodoDto.isCompleted }
-    );
-
-    if (!updateResult.affected) {
+  private async findOneOrFail(ownerId: string, id: string): Promise<Todo> {
+    const todo = await this.todoRepository.findOneBy({ id, ownerId });
+    if (!todo) {
       throw new NotFoundException(todoErrors.notFound(id));
     }
-
-    await Promise.all([
-      this.cacheService.del({ key: "todoList" }),
-      this.cacheService.del({ key: "todoDetail", args: [id] }),
-    ]);
-
-    return updateResult;
+    return todo;
   }
 
-  async remove(id: string) {
-    const deleteResult = await this.todoRepository.delete({ id });
-
-    if (!deleteResult.affected) {
-      throw new NotFoundException(todoErrors.notFound(id));
-    }
-
-    await Promise.all([
-      this.cacheService.del({ key: "todoList" }),
-      this.cacheService.del({ key: "todoDetail", args: [id] }),
-    ]);
-
-    return deleteResult;
+  private invalidate(ownerId: string, id: string) {
+    return this.cacheService.del({ key: "todoDetail", args: [ownerId, id] });
   }
 }

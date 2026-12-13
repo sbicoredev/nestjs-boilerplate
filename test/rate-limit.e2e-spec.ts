@@ -1,49 +1,46 @@
-import { INestApplication } from "@nestjs/common";
+import { randomInt } from "node:crypto";
+import type { Server } from "node:http";
+
+import type { INestApplication } from "@nestjs/common";
 import request from "supertest";
-import { App } from "supertest/types";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { sequentially } from "./utils/auth-helpers.js";
 import { createTestApp } from "./utils/bootstrap-app.js";
 
 /**
- * This suite intentionally sets its own tight RATE_LIMIT_MAX/TTL via
- * process.env before compiling its own app instance, rather than relying
- * on whatever the shared `.env` sets (which is deliberately generous — see
- * AGENTS.md — so the rest of the e2e suite isn't accidentally throttled).
- * Because `pnpm run test:e2e` runs with --runInBand (all e2e files share
- * one process), these env vars are carefully restored in afterAll so they
- * don't leak into any file that runs after this one.
+ * This suite sets its own tight limits through process.env before compiling
+ * its own app instance (the shared `.env.test.local` switches rate limiting
+ * off so the rest of the e2e suite is never throttled). The values are
+ * restored in afterAll so they cannot leak into another file.
  *
- * It also pins every request to a dedicated fake client IP via
- * X-Forwarded-For (honored because APP_TRUST_PROXY trusts loopback, and
- * supertest's in-process requests originate from loopback). The
- * Redis-backed throttler storage keys its counters by (tracker=IP, route),
- * durably, independent of which app instance or configured limit is doing
- * the checking — without a dedicated IP, this suite's hits to /livez
- * and /health would collide with every other e2e file's hits to those
- * same routes from the default request IP, in either direction (this
- * suite getting silently pre-throttled by others' traffic, or this
- * suite's low limit/blockDuration blocking *other* files' later requests
- * to the same route for the rest of the block window).
+ * Throttler counters live in Redis, keyed by (client IP, route). Every test
+ * therefore pins its requests to its own random fake client IP via
+ * X-Forwarded-For (honoured because APP_TRUST_PROXY=loopback and supertest
+ * connects from loopback). A random IP per call also means that re-running
+ * the suite within a block window never meets a counter left by a previous
+ * run, and that no other e2e file can collide with these counters.
  */
 describe("Rate limiting (e2e)", () => {
-  const FAKE_CLIENT_IP = "203.0.113.55";
+  const LIMIT = 3;
+  const AUTH_LIMIT = 10; // @Throttle() on the auth endpoints, see auth.controller.ts
 
-  let app: INestApplication<App>;
-  let server: App;
+  let app: INestApplication<Server>;
+  let server: Server;
   const originalEnv = {
+    RATE_LIMIT_ENABLED: process.env.RATE_LIMIT_ENABLED,
     RATE_LIMIT_MAX: process.env.RATE_LIMIT_MAX,
     RATE_LIMIT_TTL: process.env.RATE_LIMIT_TTL,
     RATE_LIMIT_BLOCK_DURATION: process.env.RATE_LIMIT_BLOCK_DURATION,
   };
 
-  function get(path: string) {
-    return request(server).get(path).set("X-Forwarded-For", FAKE_CLIENT_IP);
+  function randomClientIp(): string {
+    return `10.${randomInt(256)}.${randomInt(256)}.${randomInt(1, 255)}`;
   }
 
   beforeAll(async () => {
     process.env.RATE_LIMIT_ENABLED = "true";
-    process.env.RATE_LIMIT_MAX = "3";
+    process.env.RATE_LIMIT_MAX = String(LIMIT);
     process.env.RATE_LIMIT_TTL = "10";
     process.env.RATE_LIMIT_BLOCK_DURATION = "10";
 
@@ -63,32 +60,92 @@ describe("Rate limiting (e2e)", () => {
     }
   });
 
-  it("allows requests up to the configured limit", async () => {
-    // /livez does no database/Redis work of its own, keeping this test
-    // focused purely on throttling rather than any other endpoint's logic.
-    // These three requests are deliberately sequential (not Promise.all) —
-    // parallel requests would race against the Redis-backed counter and
-    // could all land before any of them observes the incremented count.
-    await get("/livez").expect(200);
-    await get("/livez").expect(200);
-    await get("/livez").expect(200);
-  });
+  it("allows requests up to the limit, then answers 429 Problem Details with Retry-After", async () => {
+    const ip = randomClientIp();
+    const get = () => request(server).get("/api").set("X-Forwarded-For", ip);
 
-  it("returns 429 once the limit is exceeded within the window", async () => {
-    const res = await get("/livez");
-    expect(res.status).toBe(429);
-  });
-
-  it("includes standard rate-limit headers on responses", async () => {
-    // A fresh path avoids the CacheInterceptor serving a cached response
-    // from an earlier test in this describe block, and lets us inspect the
-    // throttler's own response headers on a fresh count for this route.
-    const res = await get("/health?probe=headers-check");
-
-    expect(res.headers).toEqual(
-      expect.objectContaining({
-        "x-ratelimit-limit": expect.any(String),
-      })
+    const statuses = await sequentially(
+      LIMIT,
+      async () => (await get()).status
     );
+    expect(statuses).toEqual([200, 200, 200]);
+
+    const blocked = await get();
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers["content-type"]).toContain(
+      "application/problem+json"
+    );
+    expect(blocked.headers["retry-after"]).toBeDefined();
+    expect(blocked.body).toEqual(expect.objectContaining({ status: 429 }));
+  });
+
+  it("reports the limit in standard rate-limit headers", async () => {
+    const res = await request(server)
+      .get("/api")
+      .set("X-Forwarded-For", randomClientIp())
+      .expect(200);
+
+    expect(res.headers["x-ratelimit-limit"]).toBe(String(LIMIT));
+    expect(res.headers["x-ratelimit-remaining"]).toBe(String(LIMIT - 1));
+  });
+
+  it("counts per client: one blocked IP does not affect another", async () => {
+    const noisy = randomClientIp();
+    const quiet = randomClientIp();
+
+    await sequentially(LIMIT + 1, () =>
+      request(server).get("/api").set("X-Forwarded-For", noisy)
+    );
+    await request(server).get("/api").set("X-Forwarded-For", noisy).expect(429);
+
+    await request(server).get("/api").set("X-Forwarded-For", quiet).expect(200);
+  });
+
+  it("throttles before it authenticates (the throttler guard runs first)", async () => {
+    // /api/todos needs a token, so these are 401s. If JwtAuthGuard ran first
+    // an unauthenticated flood would never be counted and never reach 429.
+    const ip = randomClientIp();
+    const get = () =>
+      request(server).get("/api/todos").set("X-Forwarded-For", ip);
+
+    const statuses = await sequentially(
+      LIMIT,
+      async () => (await get()).status
+    );
+    expect(statuses).toEqual([401, 401, 401]);
+
+    await get().expect(429);
+  });
+
+  it("applies the much stricter per-route limit on credential endpoints", async () => {
+    const ip = randomClientIp();
+    const login = () =>
+      request(server)
+        .post("/api/auth/login")
+        .set("X-Forwarded-For", ip)
+        .send({ email: "nobody@example.test", password: "wrong-password" });
+
+    // Beyond the global limit of 3, still answered (401), because
+    // @Throttle() on the auth routes sets their own limit of 10 ...
+    const statuses = await sequentially(
+      AUTH_LIMIT,
+      async () => (await login()).status
+    );
+    expect(statuses).toEqual(new Array(AUTH_LIMIT).fill(401));
+
+    // ... and the next one is the 429.
+    await login().expect(429);
+  });
+
+  it("never throttles the probe routes", async () => {
+    const ip = randomClientIp();
+
+    const statuses = await sequentially(
+      LIMIT * 3,
+      async () =>
+        (await request(server).get("/livez").set("X-Forwarded-For", ip)).status
+    );
+
+    expect(statuses.every((status) => status === 200)).toBe(true);
   });
 });

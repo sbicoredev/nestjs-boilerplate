@@ -3,6 +3,7 @@ import "reflect-metadata";
 import {
   ArgumentsHost,
   BadRequestException,
+  InternalServerErrorException,
   Logger,
   NotFoundException,
   ServiceUnavailableException,
@@ -59,7 +60,10 @@ describe("GlobalExceptionFilter", () => {
     host = {
       getType: () => "http",
       switchToHttp: () => ({
-        getRequest: () => ({ id: "018f0000-0000-7000-8000-000000000000" }),
+        getRequest: () => ({
+          id: "018f0000-0000-7000-8000-000000000000",
+          method: "GET",
+        }),
         getResponse: () => ({}),
       }),
     } as unknown as ArgumentsHost;
@@ -193,5 +197,59 @@ describe("GlobalExceptionFilter", () => {
       expect.any(Error)
     );
     expect(httpAdapter.reply).not.toHaveBeenCalled();
+  });
+
+  describe("5xx logging", () => {
+    it("logs an unexpected error with its stack and the request id, but not to the client", () => {
+      const error = new Error("secret internal detail");
+
+      filter.catch(error, host);
+
+      expect(logger.error).toHaveBeenCalledTimes(1);
+      const [message, stack] = logger.error.mock.calls[0] ?? [];
+      expect(message).toContain("GET /api/todos/123 failed with 500");
+      expect(message).toContain(
+        "requestId=018f0000-0000-7000-8000-000000000000"
+      );
+      expect(message).toContain("secret internal detail");
+      expect(stack).toBe(error.stack);
+      const [, body] = httpAdapter.reply.mock.calls[0] ?? [];
+      expect(JSON.stringify(body)).not.toContain("secret internal detail");
+    });
+
+    it("logs a thrown non-Error value without a stack", () => {
+      filter.catch("just a string", host);
+
+      const [message, stack] = logger.error.mock.calls[0] ?? [];
+      expect(message).toContain("just a string");
+      expect(stack).toBeUndefined();
+    });
+
+    it("also logs explicit 5xx HttpExceptions", () => {
+      filter.catch(new InternalServerErrorException("boom"), host);
+
+      expect(logger.error).toHaveBeenCalledTimes(1);
+      expect(logger.error.mock.calls[0]?.[0]).toContain("failed with 500");
+    });
+
+    it("logs a failed health check once, with the indicator breakdown", () => {
+      filter.catch(
+        new ServiceUnavailableException({
+          status: "error",
+          error: { database: { status: "down" } },
+          details: { database: { status: "down" } },
+        }),
+        host
+      );
+
+      expect(logger.error).toHaveBeenCalledTimes(1);
+      expect(logger.error.mock.calls[0]?.[0]).toContain("database");
+    });
+
+    it("does not log 4xx responses", () => {
+      filter.catch(new BadRequestException("nope"), host);
+      filter.catch(new NotFoundException("nope"), host);
+      expect(logger.error).not.toHaveBeenCalled();
+    });
   });
 });

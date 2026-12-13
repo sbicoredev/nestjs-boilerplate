@@ -2,75 +2,70 @@
 
 ## The Problem Details envelope (RFC 9457)
 
-Every error response — regardless of cause — is served as
-`application/problem+json` (see `PROBLEM_DETAILS_CONTENT_TYPE`,
-`common/constants/problem-types.ts`) with this shape
-(`common/dtos/problem-details.dto.ts`):
+Every error response is served as `application/problem+json` with this shape
+(`common/dtos/problem-details.dto.ts`, built by `GlobalExceptionFilter`):
 
 ```json
 {
-  "type": "about:blank",
-  "title": "Not Found",
-  "status": 404,
-  "detail": "Todo with id \"123\" not found",
-  "instance": "/api/todos/123",
-  "requestId": "018f0000-0000-7000-8000-000000000000",
-  "timestamp": "2026-08-13T12:00:00.000Z"
+  "type": "urn:problem:auth:invalid-token",
+  "title": "Invalid Token",
+  "status": 401,
+  "detail": "The access token is invalid or has expired",
+  "instance": "/api/auth/me",
+  "code": "auth.invalid_token",
+  "timestamp": "2026-12-12T12:00:00.000Z",
+  "requestId": "018f0000-0000-7000-8000-000000000000"
 }
 ```
 
-`type`, `title`, `status`, `detail`, and `instance` are the members
-[RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) itself defines.
-`requestId` and `timestamp` are this app's own extension members — the RFC
-explicitly allows adding these. `type` defaults to `about:blank`
-(RFC 9457 §4.2.1: "the problem has no additional semantics beyond that of
-the HTTP status code") for generic exceptions; two categories get a more
-specific identity, each with its own extension member:
+`type`, `title`, `status`, `detail` and `instance` are RFC 9457's own members; `code`,
+`timestamp` and `requestId` are this app's extensions.
 
-- **Validation failures** (`type: "/errors/validation-failed"`) add
-  `invalid-params`, an array of `{ name, reason }` — one entry per failed
-  field constraint, following the shape RFC 9457's own §3.2 example uses.
-- **Health-check failures** (`type: "/errors/health-check-failed"`) add
-  `context: { info, error, details }`, so a caller can tell **which**
-  dependency (Postgres/Redis/memory) failed and why, instead of a bare
-  "Service Unavailable."
+- **`code`** is the stable machine-readable value clients should switch on. Domain errors
+  use `<area>.<reason>` (`auth.email_taken`, `todo.not_found`, `users.not_found`); a plain
+  Nest `HttpException` gets `HTTP_ERROR`, validation `VALIDATION_ERROR`, anything
+  unexpected `INTERNAL_ERROR`.
+- **`type`** is `about:blank` for generic errors, and `urn:problem:<area>:<reason>` derived
+  from `code` for domain errors (a URN, not a URL: nothing is served there and consumers
+  must not dereference it).
+- **`requestId`** is the id on every log line of that request, so a client-reported error
+  can be grepped to its server-side trail. The app accepts an incoming `x-request-id` only
+  if it is a valid UUID; otherwise it generates one.
+- Two kinds of error carry extra top-level members:
+  - **Validation failures** (422, not Nest's default 400; `code: VALIDATION_ERROR`,
+    title "Validation Failed") add `errors`, a map of dotted property path to a list of
+    messages, e.g. `{ "title": ["title must not be empty"] }`.
+  - **Failed health checks** (503) add `checks`, the per-indicator result
+    (`{ "database": { "status": "down", ... } }`), so a caller can tell which dependency
+    failed.
 
-`type` values here are deliberately relative (`/errors/...`) rather than
-tied to a hardcoded domain, since this app is meant to be self-hosted under
-whatever origin a given deployment uses. Per the RFC, consumers must not
-auto-dereference `type` — these paths don't currently serve actual
-documentation pages, they're just stable identifiers.
+2xx responses are untouched: plain `application/json`.
 
-Success responses (2xx) are completely untouched by any of this — they
-stay plain `application/json` as returned by your controller.
+## One filter
 
-## Three filters, tried in order
+`GlobalExceptionFilter` (`@Catch()`, registered as `APP_FILTER` in `AppModule`) handles
+everything:
 
-Registered as `APP_FILTER` providers in `app.module.ts`:
-
-- **`GlobalExceptionFilter`** (`@Catch()`, no argument — catches
-  everything else) — the fallback. For any `HttpException`, uses its
-  real status/message as `detail`, and the standard HTTP reason phrase
-  (`node:http`'s `STATUS_CODES`) as `title`. For anything else (an
-  unexpected thrown error), returns a generic `500` /
-  `"Internal server error"` rather than leaking internal error details
-  (stack traces, library error messages) to the client. The actual
-  exception is always logged server-side either way (except for
-  `/favicon.ico` noise).
+- Nest `HttpException`s keep their status and message; a `code` carried in the exception
+  body (see below) selects the `type` and `title`.
+- A health-check failure (`ServiceUnavailableException` carrying a Terminus result) becomes
+  the 503 above.
+- Anything else becomes a generic 500 `"An unexpected error occurred."`. The original
+  message and stack are **never** sent to the client.
+- **Every 5xx is logged with its stack and `requestId`**
+  (`GET /api/todos failed with 500 (requestId=...)`), at `error` level; 4xx are not logged
+  as errors by this filter.
 
 ## Throwing errors in your own code
 
-Just throw a standard Nest `HttpException` subclass — `NotFoundException`,
-`BadRequestException`, `ConflictException`, etc. — from your service or
-controller. `TodoService` is the reference:
+For errors a client should handle programmatically, define a small module like
+`modules/auth/auth-errors.ts` (a `code` plus a message) and throw it inside a standard
+exception:
 
 ```ts
-if (!todo) {
-  throw new NotFoundException(`Todo with id "${id}" not found`);
-}
+throw new ConflictException(authErrors.emailTaken());
+throw new NotFoundException(todoErrors.notFound(id));
 ```
 
-You don't need to construct a `ProblemDetails` object yourself — the global
-filters do that for every exception automatically. Only reach for a
-custom filter if you need to attach an extension member beyond what
-`GlobalExceptionFilter` provides.
+For one-off cases a plain `new NotFoundException("...")` is fine; it yields
+`code: "HTTP_ERROR"`. You never build the envelope yourself.

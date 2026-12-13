@@ -2,49 +2,58 @@
 
 ## How it's wired
 
-`RatelimiterModule` (`core/ratelimiter/`) registers a global
-`ThrottlerGuard` (via `APP_GUARD`), backed by `@nestjs/throttler` with
-`RedisThrottlerStorage` — so limits are enforced consistently across all
-app replicas, not per-process.
+`RatelimiterModule` (`core/ratelimiter/`) registers a global guard
+(`FailOpenThrottlerGuard`, a subclass of `@nestjs/throttler`'s `ThrottlerGuard`, via
+`APP_GUARD`) backed by `RedisThrottlerStorage`, so limits hold across all replicas, not
+per process. It runs **before** `JwtAuthGuard` (`CoreModule` is imported before
+`AuthModule`), so unauthenticated floods are throttled before any token is verified
+(`test/rate-limit.e2e-spec.ts` guards the order).
 
-It uses its **own** Redis connection (`REDIS_RATELIMITER_CONN`, on
-`RATE_LIMIT_DB`), separate from the cache's Redis connection — see
-[Caching](./caching.md#redis-connection) for why that separation
-matters.
+It uses its **own** Redis connection (`REDIS_RATELIMITER_CONN`, database `RATE_LIMIT_DB`),
+created with `disableOfflineQueue: true`.
 
 ## Configuration
 
 All via `RatelimiterConfig` (`configs/ratelimiter.config.ts`):
 
-| Env var                     | Meaning                                   | Default |
-| --------------------------- | ----------------------------------------- | ------- |
-| `RATE_LIMIT_ENABLED`        | master on/off switch                      | `true`  |
-| `RATE_LIMIT_TTL`            | window size, seconds                      | `60`    |
-| `RATE_LIMIT_MAX`            | max requests per window                   | `100`   |
-| `RATE_LIMIT_BLOCK_DURATION` | extra block time after exceeding, seconds | `60`    |
-| `RATE_LIMIT_DB`             | Redis DB index (0–100)                    | `1`     |
+| Env var                     | Meaning                                                     | Default |
+| --------------------------- | ----------------------------------------------------------- | ------- |
+| `RATE_LIMIT_ENABLED`        | master on/off switch                                        | `true`  |
+| `RATE_LIMIT_TTL`            | window size, seconds                                        | `60`    |
+| `RATE_LIMIT_MAX`            | max requests per window, per client IP and route            | `100`   |
+| `RATE_LIMIT_BLOCK_DURATION` | extra block time after exceeding, seconds                   | `60`    |
+| `RATE_LIMIT_DB`             | Redis DB index (0-100)                                      | `1`     |
+| `RATE_LIMIT_FAIL_OPEN`      | when Redis is unreachable: `true` allow, `false` answer 500 | `true`  |
 
-`RATE_LIMIT_ENABLED=false` doesn't unregister the guard — it uses
-Throttler's `skipIf` so the guard still runs but always allows the
-request through. Useful for load testing or a temporary incident
-mitigation without a redeploy.
+`.env.example` uses the same values as the defaults (100 requests per 60 s). The e2e
+setup turns the limiter off (`RATE_LIMIT_ENABLED=false`) so test files do not throttle each
+other; `rate-limit.e2e-spec.ts` turns it on for itself and gives each test its own fake
+client IP (via `X-Forwarded-For` and `APP_TRUST_PROXY`) so counters never collide.
 
-**The defaults in `.env.example` (`RATE_LIMIT_TTL=10`, `RATE_LIMIT_MAX=3`)
-are intentionally strict for local testing of the limiter itself — not a
-production recommendation.** Set real values per environment; the CI
-workflow's e2e job sets `RATE_LIMIT_ENABLED=false` entirely so tests
-aren't rate-limited against each other.
+`RATE_LIMIT_ENABLED=false` does not unregister the guard; it uses the throttler's `skipIf`,
+so the guard still runs and always lets the request through. Useful for load tests or a
+temporary mitigation without a redeploy.
 
-## Per-route overrides
+## Fail-open
 
-This boilerplate applies one global throttler tier. If a specific route
-needs a different (stricter/looser) limit, use `@nestjs/throttler`'s own
-decorators on top of the global guard:
+If the store errors (Redis down, timeout) the guard lets the request through and logs one
+warning per 30 s; real `429`s are never swallowed. Set `RATE_LIMIT_FAIL_OPEN=false` to fail
+closed instead (the request gets a 500). Either way `/livez`, `/readyz` and `/health` are
+`@SkipThrottle()`, so probes never depend on the store. Note the consequence: while Redis
+is down there is **no rate limiting**, including on login. See
+[ADR-0007](./adr/0007-fail-open-redis-dependencies.md).
+
+## Per-route limits
+
+The credential endpoints of `AuthController` (`register`, `login`, `refresh`, `logout`,
+`verify-email`, `resend-verification`, `forgot-password`, `reset-password`) carry
+`@Throttle({ default: { limit: 10, ttl: seconds(60) } })`, much stricter than the global
+tier. Use the same decorators for other sensitive routes:
 
 ```ts
-import { Throttle, SkipThrottle } from "@nestjs/throttler";
+import { seconds, SkipThrottle, Throttle } from "@nestjs/throttler";
 
-@Throttle({ default: { limit: 5, ttl: 60_000 } })
+@Throttle({ default: { limit: 5, ttl: seconds(60) } })
 @Post("sign-in")
 signIn() { /* ... */ }
 

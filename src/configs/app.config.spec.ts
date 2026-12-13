@@ -137,17 +137,20 @@ describe("AppConfig", () => {
       expect(config.corsOrigins).toBe("*");
     });
 
-    it("expands a single https origin with its www variant", () => {
+    it("does not invent www. variants for https origins", () => {
       const config = validatedConfig(
         { ...baseEnv, APP_CORS_ORIGINS: "https://example.com" },
         AppConfig
       );
-      expect(config.corsOrigins).toEqual(
-        expect.arrayContaining([
-          "https://example.com",
-          "https://www.example.com",
-        ])
+      expect(config.corsOrigins).toEqual(["https://example.com"]);
+    });
+
+    it("does not rewrite an origin that already starts with www.", () => {
+      const config = validatedConfig(
+        { ...baseEnv, APP_CORS_ORIGINS: "https://www.example.com" },
+        AppConfig
       );
+      expect(config.corsOrigins).toEqual(["https://www.example.com"]);
     });
 
     it("expands a localhost origin with its 127.0.0.1 variant", () => {

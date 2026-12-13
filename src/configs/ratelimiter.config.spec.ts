@@ -17,6 +17,15 @@ describe("RatelimiterConfig", () => {
     expect(config.limit).toBe(100);
     expect(config.blockDuration).toBe(60);
     expect(config.ratelimitDB).toBe(1);
+    expect(config.failOpen).toBe(true);
+  });
+
+  it("lets RATE_LIMIT_FAIL_OPEN=false switch fail-open off", () => {
+    const config = validatedConfig(
+      { RATE_LIMIT_FAIL_OPEN: "false" },
+      RatelimiterConfig
+    );
+    expect(config.failOpen).toBe(false);
   });
 
   it("converts RATE_LIMIT_ENABLED string values into a real boolean", () => {

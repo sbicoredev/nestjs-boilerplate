@@ -6,7 +6,6 @@ export default defineConfig({
     root: "./",
     coverage: {
       provider: "v8",
-      all: true,
       include: ["src/**/*.ts"],
       reporter: ["text", "lcov"],
       // Modest floor, not a ceiling — raise these as coverage naturally
@@ -26,7 +25,10 @@ export default defineConfig({
         "**/*.dto.ts",
         "**/*.type.ts",
         "**/main.ts",
-        "database/migrations/**",
+        // Migrations and seed scripts are one-off, database-bound entry
+        // points: they are proven by applying them (migration:run,
+        // migration:check, seed) in CI, not by unit tests.
+        "src/database/**",
         "src/core/database/data-source.ts",
         "src/common/types.ts",
         "src/common/error/domain-error.ts",
