@@ -1,28 +1,22 @@
-<!--
-Thanks for the contribution! Please fill this out — it helps reviewers
-move faster. See CONTRIBUTING.md for the full workflow.
--->
+## What and why
 
-## What does this change do?
+<!-- What does this change, and why? Link the issue if there is one. -->
 
-<!-- One or two sentences. Link an issue if there is one. -->
+## How it was tested
 
-## Why?
-
-<!-- The problem this solves, or the decision behind it. -->
-
-## How was this tested?
-
-<!-- Unit tests added/updated? e2e? Manually verified — how? -->
+<!-- Unit or e2e tests added? Anything you checked by hand? -->
 
 ## Checklist
 
+- [ ] `make check` passes (lint, typecheck, unit tests)
+- [ ] Changed behaviour has tests (unit, or e2e for HTTP behaviour)
 - [ ] Commits follow [Conventional Commits](https://www.conventionalcommits.org/)
-- [ ] Tests added/updated for the change
-- [ ] `pnpm run lint`, `pnpm run typecheck`, and `pnpm run test` pass locally
-- [ ] Docs updated (`docs/`, ADR under `docs/adr/` if this is a significant decision)
-- [ ] No secrets, credentials, or `.env` values committed
+- [ ] New environment variables are in the config class, `.env.example`, `.env.test.local.example` and `docs/reference/environment-variables.md`
+- [ ] Schema changes include a reviewed migration (`make migration-gen NAME=...`)
+- [ ] Docs in `docs/` are updated if behaviour, config or commands changed
+- [ ] An ADR under `docs/adr/` is added if this is a significant, hard-to-reverse decision
+- [ ] No secrets, tokens or personal data in code, logs or fixtures
 
-## Screenshots / API examples (if relevant)
+## Examples (optional)
 
-<!-- Request/response bodies, curl examples, or screenshots for UI-facing changes. -->
+<!-- Request and response bodies, curl commands or screenshots. -->

@@ -57,7 +57,7 @@ if [ "${1:-}" = "--runtime" ]; then
 fi
 
 if [ "$fail" -ne 0 ]; then
-  echo "Version pins disagree. Update them together (see docs/deployment.md)." >&2
+  echo "Version pins disagree. Update them together (see docs/reference/configuration-files.md)." >&2
   exit 1
 fi
 echo "All pins agree."

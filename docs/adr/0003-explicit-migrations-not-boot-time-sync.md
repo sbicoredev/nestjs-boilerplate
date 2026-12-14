@@ -1,58 +1,32 @@
-# ADR 0003: Explicit migrations, never `synchronize` or auto-run at boot
+# 3. Explicit migrations, never `synchronize` or auto-run at boot
 
-- **Status**: Accepted
-- **Date**: 2026-01-01 (retroactively documented from existing code); updated 2026-12-12 for the migration move and the drift check
+Date: 2026-01-01
+
+## Status
+
+Accepted
 
 ## Context
 
-TypeORM offers `synchronize: true` (auto-generate and apply schema changes
-from entities at connection time) and `migrationsRun: true` (apply
-pending migrations automatically at boot). Both are convenient for
-solo/local development but dangerous once more than one instance of the
-app can start concurrently, or once schema changes need review.
+TypeORM can generate and apply schema changes from entities when it connects (`synchronize: true`), and can apply pending migrations at boot (`migrationsRun: true`). Both are convenient for solo, local work. Both are dangerous once more than one instance can start at the same time, or once schema changes need review.
+
+- **`migrationsRun: true`** saves a deploy step. But with N replicas starting together in a rolling deploy, N copies of the migration runner race against one database with no coordination.
+- **`synchronize: true` in production** needs no migration files. But there is no review before a change goes live, no reliable rollback, and it can silently produce destructive changes, such as dropped columns, that a hand-reviewed migration would have caught.
 
 ## Decision
 
-- `synchronize` defaults to `false` (`DB_SYNC=false`) and is forced off in `production`
-  (`environment !== "production" && dbCfg.sync`); the standalone migration `DataSource`
-  never enables it (`synchronize: false`, hardcoded).
-- `migrationsRun: false` in `DatabaseModule`, and the app registers **no** migrations at
-  all — the running app never applies migrations itself. They are run explicitly, as a
-  distinct deploy step: `pnpm run migration:run` from sources (tsx), or
-  `node node_modules/typeorm/cli.js -d dist/core/database/data-source.js migration:run`
-  (`pnpm run migration:run:prod`) from the production image, which has no tsx or pnpm.
-- Migrations live in `src/database/migrations/` (moved from a top-level `database/`
-  directory), so the compiled `dist/database/migrations/` mirrors `src/database/` and
-  `data-source.ts` finds entities and migrations relative to itself, from either tree.
-- CI applies all migrations to an empty database, runs `migration:check` (exits non-zero
-  when entities and migrations have drifted) and reverts and re-applies the latest one.
+We will never let the running app change the schema.
 
-## Alternatives considered
-
-- **`migrationsRun: true`** — one less deploy step. Rejected: with N
-  replicas starting concurrently during a rolling deploy, N copies of the
-  migration runner would race against the same database, with no
-  coordination between them.
-- **`synchronize: true` in production** — no migration files to write at
-  all. Rejected: no review step before a schema change goes live, no
-  reliable rollback, and can silently produce destructive changes
-  (dropped columns) that a hand-reviewed migration would have caught.
+- `synchronize` defaults to `false` (`DB_SYNC=false`) and is forced off in production. The standalone migration `DataSource` hardcodes `synchronize: false`.
+- `DatabaseModule` sets `migrationsRun: false` and registers no migrations at all.
+- Migrations run explicitly, as their own deploy step. From sources that is `pnpm run migration:run` (through `tsx`). From the production image, which has no `tsx` or pnpm, it is `node node_modules/typeorm/cli.js -d dist/core/database/data-source.js migration:run` (`pnpm run migration:run:prod`).
+- Migrations live in `src/database/migrations/`. The compiled `dist/database/migrations/` then mirrors `src/database/`, and `data-source.ts` finds entities and migrations relative to itself from either tree.
+- CI applies all migrations to an empty database, runs `migration:check` (non-zero when entities and migrations have drifted), and reverts and re-applies the latest migration.
 
 ## Consequences
 
-- **Easier**: schema changes are reviewable (a migration file is a diff
-  someone can look at before it runs), rollback-able
-  (`pnpm run migration:revert`), and safe under concurrent replica
-  startup.
-- **Harder**: one more explicit step in the deploy pipeline — migrations
-  must run (and succeed) before the new app version starts serving
-  traffic, which needs to be encoded in deploy tooling rather than being
-  automatic.
+Schema changes can be reviewed as a diff, rolled back with `pnpm run migration:revert`, and are safe when replicas start concurrently.
 
-## Revisit when
+The deploy pipeline needs one more explicit step. Migrations must run, and succeed, before the new version takes traffic, and that has to be encoded in your deploy tooling.
 
-If deploy tooling adds a reliable "run this exactly once, before any
-replica starts" primitive (e.g. a dedicated migration Job/init step in
-your orchestrator) — at that point, `migrationsRun: true` becomes safe to
-reconsider, but the explicit-step approach should remain the default
-until that primitive is actually in place, not assumed.
+We should revisit this if deploy tooling offers a reliable "run exactly once before any replica starts" primitive, such as a migration Job or init step in your orchestrator. Then `migrationsRun: true` could be reconsidered, but the explicit step stays the default until that primitive actually exists.

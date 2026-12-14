@@ -1,0 +1,146 @@
+# Environment variables
+
+Copy `.env.example` to `.env` (`make setup` does it). Every variable is validated at boot by the classes in `src/configs/`, so a missing or malformed value stops the app with a readable error. Real environment variables always win over the file. For how loading works, see [Configuration](../architecture/configuration.md).
+
+"Required" means the app won't boot without it. Booleans accept `true` or `false`. Durations are in seconds unless noted.
+
+## Application
+
+| Variable                   | Required | Default                                  | Description                                                                                                                                                                   |
+| -------------------------- | -------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`                 | no       | `development`                            | `development`, `staging`, `production` or `test`. Enables the docs UI (development), and strict secret checks (production, staging)                                           |
+| `APP_NAME`                 | no       | `NestJS App`                             | Display name, used in the API docs and as the OpenTelemetry service name in `.env.example`                                                                                    |
+| `APP_PREFIX`               | no       | kebab-case of `APP_NAME`                 | Prefix for cache keys, so apps sharing a Redis don't collide                                                                                                                  |
+| `APP_VERSION`              | no       | `0.0.1`                                  | Reported application version                                                                                                                                                  |
+| `APP_PORT`                 | no       | `3000`                                   | Port to listen on (1 to 65535)                                                                                                                                                |
+| `APP_ROUTE_PREFIX`         | no       | `/api`                                   | Global route prefix. The probe routes stay at the root                                                                                                                        |
+| `APP_TRUST_PROXY`          | no       | `false`                                  | Express `trust proxy`: `true`, `false`, a number, a comma-separated list, or a keyword such as `loopback`. See [Security](../operations/security.md#trusted-proxy)            |
+| `APP_CORS_ORIGINS`         | no       | closed (`false`)                         | Comma-separated list of allowed origins. The `127.0.0.1` twin of a `localhost` origin is added automatically                                                                  |
+| `APP_CORS_ALLOWED_METHODS` | no       | `GET,POST,PATCH,PUT,DELETE,OPTIONS,HEAD` | Allowed CORS methods                                                                                                                                                          |
+| `APP_LOG_LEVEL`            | no       | `info`                                   | `trace`, `debug`, `info`, `warn`, `error` or `fatal`                                                                                                                          |
+| `APP_LOG_SERVICE`          | no       | `console`                                | `console` pretty-prints locally. `opentelemetry` also ships logs over OTLP                                                                                                    |
+| `APP_FALLBACK_LANGUAGE`    | no       | `en`                                     | Locale used when none matches. See [Internationalization](../guides/internationalization.md)                                                                                  |
+| `APP_DEBUG`                | no       | `false`                                  | When `true`, request logs include the request body. Only the fields listed in [Observability](../operations/observability.md#logging) are redacted. Keep it off in production |
+
+## Database
+
+| Variable                     | Required | Default    | Description                                                                                                    |
+| ---------------------------- | -------- | ---------- | -------------------------------------------------------------------------------------------------------------- |
+| `DB_URL`                     | yes      |            | Connection string, for example `postgres://postgres:postgres@127.0.0.1:5432/nestjs-boilerplate-dev`            |
+| `DB_TYPE`                    | no       | `postgres` | `postgres`, `mysql` or `mariadb`. Only Postgres is covered by the shipped migration and CI                     |
+| `DB_MAX_CONNECTIONS`         | no       | `10`       | Pool size (1 to 100)                                                                                           |
+| `DB_CONNECT_TIMEOUT`         | no       | `10`       | Connect timeout (1 to 100)                                                                                     |
+| `DB_SYNC`                    | no       | `false`    | Let TypeORM sync the schema from entities. Development only, and never in production. Use migrations           |
+| `DB_ENABLE_SSL`              | no       | `true`     | Use TLS. `.env.example` sets `false` because the Compose database has no TLS                                   |
+| `DB_SSL_REJECT_UNAUTHORIZED` | no       | `true`     | Verify the server certificate chain. Set `false` for a provider whose certificate doesn't chain to a public CA |
+
+## Redis
+
+| Variable                | Required | Default | Description                                                                                           |
+| ----------------------- | -------- | ------- | ----------------------------------------------------------------------------------------------------- |
+| `REDIS_URL`             | yes      |         | `redis://[user:password@]host:port`, with no database path. Each feature picks its own database index |
+| `REDIS_CONNECT_TIMEOUT` | no       | `10`    | Connect timeout (1 to 100)                                                                            |
+
+## Cache
+
+| Variable         | Required | Default | Description                                           |
+| ---------------- | -------- | ------- | ----------------------------------------------------- |
+| `CACHE_DB`       | no       | `0`     | Redis database index (0 to 100)                       |
+| `CACHE_TTL`      | no       | `10`    | Default TTL in seconds (1 to 604800, which is 7 days) |
+| `CACHE_LRU_SIZE` | no       | `5000`  | Maximum items in the in-memory tier                   |
+
+See [Caching](../architecture/caching.md).
+
+## Rate limiting
+
+| Variable                    | Required | Default | Description                                                            |
+| --------------------------- | -------- | ------- | ---------------------------------------------------------------------- |
+| `RATE_LIMIT_ENABLED`        | no       | `true`  | Master switch                                                          |
+| `RATE_LIMIT_TTL`            | no       | `60`    | Window length                                                          |
+| `RATE_LIMIT_MAX`            | no       | `100`   | Requests per window, per client IP and route                           |
+| `RATE_LIMIT_BLOCK_DURATION` | no       | `60`    | Extra seconds a client stays blocked after exceeding the limit         |
+| `RATE_LIMIT_DB`             | no       | `1`     | Redis database index (0 to 100)                                        |
+| `RATE_LIMIT_FAIL_OPEN`      | no       | `true`  | When Redis is unreachable: `true` allows requests, `false` answers 500 |
+
+See [Rate limiting](../architecture/rate-limiting.md).
+
+## Authentication
+
+| Variable                      | Required | Default                 | Description                                                                                                                                 |
+| ----------------------------- | -------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `JWT_ACCESS_SECRET`           | yes      |                         | At least 32 characters. Must differ from the refresh secret. `change-me` is refused in production and staging                               |
+| `JWT_REFRESH_SECRET`          | yes      |                         | Same rules as the access secret                                                                                                             |
+| `JWT_ACCESS_TTL`              | no       | `900`                   | Access token lifetime (60 to 86400). Access tokens can't be revoked, so keep this short                                                     |
+| `JWT_REFRESH_TTL`             | no       | `2592000` (30 days)     | Refresh token lifetime (3600 to 31536000)                                                                                                   |
+| `JWT_ISSUER`                  | no       | `nestjs-boilerplate`    | The `iss` claim, checked on verification                                                                                                    |
+| `AUTH_EMAIL_VERIFICATION_TTL` | no       | `86400` (24 hours)      | How long a verification link works (at least 60)                                                                                            |
+| `AUTH_PASSWORD_RESET_TTL`     | no       | `3600` (1 hour)         | How long a reset link works (at least 60)                                                                                                   |
+| `FRONTEND_URL`                | no       | `http://localhost:3000` | Base URL of the frontend. Email links point at `/verify-email?token=...` and `/reset-password?token=...` here. Trailing slashes are removed |
+
+See [Authentication](../architecture/authentication.md). Generate secrets with `make gen-secrets`.
+
+## Queue
+
+| Variable               | Required | Default | Description                                                          |
+| ---------------------- | -------- | ------- | -------------------------------------------------------------------- |
+| `QUEUE_DB`             | no       | `2`     | Redis database index (0 to 100)                                      |
+| `QUEUE_PREFIX`         | no       | `bull`  | Prefix for every BullMQ key                                          |
+| `QUEUE_WORKER_ENABLED` | no       | `true`  | Whether this process consumes jobs. Set `false` on API-only replicas |
+| `QUEUE_CONCURRENCY`    | no       | `5`     | Parallel jobs per process (1 to 100)                                 |
+
+See [Queues](../architecture/queues.md).
+
+## Email
+
+| Variable               | Required                    | Default                 | Description                                            |
+| ---------------------- | --------------------------- | ----------------------- | ------------------------------------------------------ |
+| `EMAIL_FROM_ADDRESS`   | yes                         |                         | Sender address                                         |
+| `EMAIL_FROM_NAME`      | yes                         |                         | Sender name                                            |
+| `EMAIL_PROVIDER`       | no                          | `smtp`                  | `smtp` or `sendgrid`                                   |
+| `SMTP_URL`             | no                          | `smtp://localhost:1025` | `smtp[s]://[user:password@]host:port`. Mailpit locally |
+| `SMTP_CONNECT_TIMEOUT` | no                          | `10`                    | Connect timeout (1 to 100)                             |
+| `SENDGRID_API_KEY`     | when provider is `sendgrid` |                         | Used for SendGrid's SMTP relay                         |
+
+See [Email](../guides/email.md).
+
+## Seed
+
+These are read directly by the seed script, not by a config class.
+
+| Variable              | Required | Default             | Description             |
+| --------------------- | -------- | ------------------- | ----------------------- |
+| `SEED_ADMIN_EMAIL`    | no       | `admin@example.com` | Admin account to create |
+| `SEED_ADMIN_PASSWORD` | yes      |                     | At least 10 characters  |
+| `SEED_ADMIN_NAME`     | no       | `Administrator`     | Display name            |
+
+## Observability
+
+OpenTelemetry reads the standard `OTEL_*` variables. The telemetry bootstrap loads the env file before the SDK starts, so values in `.env` are picked up.
+
+| Variable                      | Description                                                                                       |
+| ----------------------------- | ------------------------------------------------------------------------------------------------- |
+| `OTEL_SDK_DISABLED`           | `true` turns the SDK off. CI and the e2e config do this                                           |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Where to push traces and metrics. Locally `http://localhost:4318`, which is the Grafana container |
+| `OTEL_SERVICE_NAME`           | Service name in traces. `.env.example` uses `${APP_NAME}`                                         |
+| `OTEL_SERVICE_VERSION`        | Service version. `.env.example` uses `${APP_VERSION}`                                             |
+| `OTEL_RESOURCE_ATTRIBUTES`    | Extra resource attributes, comma-separated `key=value` pairs                                      |
+| `OTEL_LOG_LEVEL`              | Verbosity of the SDK's own diagnostics                                                            |
+
+See [Observability](../operations/observability.md).
+
+## Docker Compose variables
+
+These configure `docker-compose.yaml` itself, not the app. All have defaults.
+
+| Variable                               | Default                                          | Used for                                                                                    |
+| -------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| `DB_USER`, `DB_PASSWORD`, `DB_NAME`    | `postgres`, `postgres`, `nestjs-boilerplate-dev` | Postgres credentials and database; also build `DB_URL` for the `app` and `migrate` services |
+| `DB_PORT`, `REDIS_PORT`                | `5432`, `6379`                                   | Published ports                                                                             |
+| `REDIS_INSIGHT_PORT`                   | `5540`                                           | RedisInsight                                                                                |
+| `MAILPIT_UI_PORT`, `MAILPIT_SMTP_PORT` | `8025`, `1025`                                   | Mailpit                                                                                     |
+| `GRAFANA_PORT`                         | `3001`                                           | Grafana                                                                                     |
+| `GRAFANA_USERNAME`, `GRAFANA_PASSWORD` | `admin`, `admin`                                 | Grafana admin (login is off locally)                                                        |
+| `PROMETHEUS_RETENTION_PERIOD`          | `7`                                              | Days of metrics to keep                                                                     |
+| `APP_PREFIX`, `APP_PORT`               | `nestjs-boilerplate`, `3000`                     | Compose project name, container names, image name and the published app port                |
+
+`JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET` are **required** by Compose for every command. See [Docker](../operations/docker.md).

@@ -1,43 +1,40 @@
-# ADR 0008: Send email through a BullMQ queue
+# 8. Send email through a BullMQ queue
 
-- **Status**: Accepted
-- **Date**: 2026-12-12
+Date: 2026-12-12
+
+## Status
+
+Accepted
 
 ## Context
 
-Verification and password-reset mails were sent inside the request: slow SMTP slowed the
-response, an SMTP error failed an otherwise successful registration, and nothing retried.
-`EmailService`'s own docs already said to "put a queue in front of it".
+Verification and password-reset emails used to be sent inside the request. A slow SMTP server slowed the response, an SMTP error failed an otherwise successful registration, and nothing retried. `EmailService`'s own comments already said to put a queue in front of it.
+
+We looked at:
+
+- **Sending synchronously.** The status quo, rejected for the reasons above.
+- **Fire and forget in the process** (`void send()`). No persistence and no retry, so jobs are lost on a crash or deploy.
+- **A database outbox.** No job loss when Redis is down, but it needs a poller and more code. A good next step if email must be reliable.
+- **A hosted queue such as SQS.** More infrastructure than a starter should require.
 
 ## Decision
 
-BullMQ on the existing Redis (own database index, `QUEUE_DB`). Request code calls
-`EmailQueue.enqueue()`; `EmailProcessor` sends via `EmailService`. Jobs retry 5 times with
-exponential backoff (5 s base) and have bounded retention. The worker is a separate module
-registered with `ConditionalModule` on `QUEUE_WORKER_ENABLED`, so it can run in the API
-process (default) or as its own deployment. Enqueueing is fail-open with a 3 s timeout
-([ADR-0007](./0007-fail-open-redis-dependencies.md)). See [Queues](../queues.md).
+We will use BullMQ on the existing Redis, with its own database index (`QUEUE_DB`).
 
-## Alternatives considered
+Request code calls `EmailQueue.enqueue()`, and `EmailProcessor` sends through `EmailService`. Jobs retry 5 times with exponential backoff from a 5 second base, and have bounded retention.
 
-- **Send synchronously** - the status quo, rejected for the reasons above.
-- **Fire and forget in-process** (`void send()`) - no persistence, no retry, lost on crash
-  or deploy.
-- **A database outbox** - no job loss when Redis is down, but needs a poller and more
-  code; a good next step if email must be reliable.
-- **A hosted queue (SQS, etc.)** - more infrastructure than a starter should require.
+The worker is a separate module, registered with `ConditionalModule` on `QUEUE_WORKER_ENABLED`, so it can run inside the API process (the default) or as its own deployment. Enqueueing fails open with a 3 second timeout ([ADR 7](0007-fail-open-redis-dependencies.md)). See [Queues](../architecture/queues.md).
 
 ## Consequences
 
-- Faster, more resilient requests; retries and visibility of failed jobs in Redis.
-- Delivery is at least once: a retry after a crash between "sent" and "acknowledged" can
-  send a duplicate.
-- **Job payloads contain one-time-token URLs** in plain text in Redis until removed; the
-  Redis instance must be private and authenticated.
-- If Redis is down at enqueue time the email is dropped (logged); the user must retry.
-- One more moving part: a worker to run, scale and monitor.
+Requests are faster and more resilient. Retries are automatic, and failed jobs are visible in Redis.
 
-## Revisit when
+Delivery is at least once. If a crash happens between "sent" and "acknowledged", a retry can send a duplicate.
 
-Several job types appear (add a queue-specific module per type, consider a dashboard), or
-email loss during Redis outages is unacceptable (outbox).
+Job payloads contain one-time-token URLs in plain text in Redis until the job is removed. The Redis instance must be private and authenticated.
+
+If Redis is down when the email is enqueued, the email is dropped and logged, and the user has to try again.
+
+There is one more moving part: a worker to run, scale and monitor.
+
+We should revisit this if several job types appear, which would suggest a queue-specific module per type and maybe a dashboard, or if losing email during a Redis outage becomes unacceptable, which would call for an outbox.

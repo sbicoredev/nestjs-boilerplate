@@ -19,7 +19,7 @@ const UUID_REGEX = /^[0-9a-f-]{36}$/iu;
 
 /**
  * The `todo` module is the reference CRUD module new feature modules are
- * built from (see docs/adding-a-feature-module.md), so this suite doubles as
+ * built from (see docs/guides/adding-a-feature-module.md), so this suite doubles as
  * documentation of the contract: authentication, per-owner isolation,
  * pagination, the Problem Details error shape and detail-cache invalidation.
  */

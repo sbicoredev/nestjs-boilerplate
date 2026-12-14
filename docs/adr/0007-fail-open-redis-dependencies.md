@@ -1,56 +1,39 @@
-# ADR 0007: Redis-backed helpers fail open
+# 7. Redis-backed helpers fail open
 
-- **Status**: Accepted
-- **Date**: 2026-12-12
+Date: 2026-12-12
+
+## Status
+
+Accepted
 
 ## Context
 
-Redis serves three helpers: the cache, the rate limiter and the job queue. None holds the
-source of truth. Treating Redis as a hard dependency would turn a Redis outage into an
-outage of every endpoint, and a restart of the pods would not fix it.
+Redis serves three helpers: the cache, the rate limiter and the job queue. None of them holds the source of truth. If Redis were a hard dependency, a Redis outage would become an outage of every endpoint, and restarting the pods wouldn't fix it.
+
+We considered:
+
+- **Failing closed everywhere.** The simplest option, but a cache outage becomes a total outage.
+- **Putting Redis in `/readyz`.** That would remove every pod from rotation during a blip. See [ADR 4](0004-separate-liveness-and-readiness-probes.md).
+- **The client's default offline queue.** Commands wait for the connection to return, so during an outage every request hangs for seconds.
 
 ## Decision
 
-Each helper degrades instead of failing the request, and fails fast instead of hanging:
+We will make each helper degrade instead of failing the request, and fail fast instead of hanging.
 
-- **Cache** (`CacheService`): `get` reports a miss, `set`/`del` become no-ops, `wrap` runs
-  its loader, each with a warning log. An error from the loader itself is
-  always propagated.
-- **Rate limiter** (`FailOpenThrottlerGuard`): a storage failure lets the request through
-  and logs a warning at most once every 30 s. Real 429s are always honoured.
-  `RATE_LIMIT_FAIL_OPEN=false` switches to fail-closed (HTTP 500) for deployments that
-  prefer it.
-- **Queue producer** (`EmailQueue`): waits at most 3 s, then logs and returns `false`.
-- The cache and rate-limit Redis clients use `disableOfflineQueue: true`, so commands fail
-  immediately while disconnected instead of waiting for the connection to return.
-- `/livez` and `/readyz` never touch Redis; the health controller is `@SkipThrottle()`.
-  `/health` does check the rate-limit Redis and returns 503 when it is down (it is a
-  diagnostic, not a probe).
-
-Measured with Redis stopped under a running app: reads and writes 200 in 3-12 ms
-(4-10 ms with Redis up), login about 75 ms, registration about 3.1 s (the queue timeout).
-
-## Alternatives considered
-
-- **Fail closed everywhere** - simplest, but a cache outage becomes a total outage.
-- **Redis in `/readyz`** - would remove every pod from rotation during a blip; see
-  [ADR-0004](./0004-separate-liveness-and-readiness-probes.md).
-- **Offline queue (the client default)** - commands wait for reconnection; during an
-  outage every request hangs for seconds.
+- **Cache (`CacheService`).** `get` reports a miss, `set` and `del` do nothing, and `wrap` runs its loader, each with a warning in the log. An error from the loader itself is always propagated.
+- **Rate limiter (`FailOpenThrottlerGuard`).** A storage failure lets the request through and logs a warning at most once every 30 seconds. Real 429s are always honoured. Setting `RATE_LIMIT_FAIL_OPEN=false` switches to failing closed (HTTP 500) for deployments that prefer that.
+- **Queue producer (`EmailQueue`).** It waits at most 3 seconds, then logs and returns `false`.
+- The cache and rate-limit Redis clients use `disableOfflineQueue: true`, so commands fail immediately while disconnected.
+- `/livez` and `/readyz` never touch Redis, and the health controller is `@SkipThrottle()`. `/health` does check the rate-limit Redis and returns 503 when it is down, because it is a diagnostic and not a probe.
 
 ## Consequences
 
-- While Redis is down the rate limit is not enforced (brute-force protection on login is
-  gone) and caches are bypassed, so the database takes more load. Alert on the warning
-  logs.
-- A failed `del` can leave a stale cache entry until its TTL (`CACHE_TTL`, 10 s by
-  default) expires; accepted, so a committed write is never reported as failed.
-- Verification and reset emails requested during an outage are lost (the user can request
-  again), and registration is 3 s slower.
-- Tests cover each degraded path (unit tests per helper, e2e for the health probes).
+While Redis is down the rate limit isn't enforced, so brute-force protection on login is gone, and caches are bypassed, so the database takes more load. Alert on the warning logs.
 
-## Revisit when
+A failed `del` can leave a stale cache entry until its TTL (`CACHE_TTL`, 10 seconds by default) expires. We accept that so a committed write is never reported as failed.
 
-An abuse or compliance requirement makes the rate limit mandatory (set
-`RATE_LIMIT_FAIL_OPEN=false`), or emails must never be lost (write the job to the
-database in the same transaction, an outbox, instead of best-effort enqueueing).
+Verification and reset emails requested during an outage are lost, and the user has to ask again. Registration is about 3 seconds slower, which is the queue timeout.
+
+Each degraded path is covered by tests: unit tests per helper, and e2e tests for the health probes.
+
+We should revisit this if an abuse or compliance requirement makes the rate limit mandatory (set `RATE_LIMIT_FAIL_OPEN=false`), or if emails must never be lost, in which case write the job to the database in the same transaction (an outbox) instead of enqueueing on a best-effort basis.

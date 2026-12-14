@@ -47,7 +47,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
       # TypeScript 7 (`tsc`) type-checks src/ and test/; the Nest CLI build
-      # uses the TypeScript 6 alias (see docs/adr/0005).
+      # uses the TypeScript 6 alias (see docs/adr/0005-typescript-7-and-6-side-by-side.md).
       - run: pnpm exec tsc -v
       - run: pnpm run typecheck
 

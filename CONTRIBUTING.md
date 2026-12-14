@@ -1,71 +1,65 @@
 # Contributing
 
-Thanks for taking the time to contribute. This document covers the
-mechanics of making a change — for how the codebase is put together, start
-with [`docs/architecture.md`](./docs/architecture.md).
+Thanks for helping out. This page covers the mechanics of making a change. To understand how the codebase fits together, start with the [architecture overview](docs/architecture/overview.md).
 
-## Prerequisites
+## Set up
 
-See [Getting started](./docs/getting-started.md) for local setup
-(Node.js, pnpm, Docker).
+```bash
+make setup          # toolchain check, install, .env files
+make docker-up      # Postgres, Valkey, Mailpit, Grafana
+make migration-run
+make dev
+```
 
-## Workflow
+This needs Node.js 26.15.0, pnpm 12.29.0 and Docker. See [Installation](docs/getting-started/installation.md).
 
-1. **Branch from `main`.** Branch names must be `main` or `<type>/<description>`
-   (letters, digits and hyphens, starting with a letter), enforced by a pre-commit hook:
+## Branch names
 
-   ```text
-   feature/user-authentication
-   hotfix/urgent-patch-crash
-   bugfix/fix-login-error
-   refactor/remove-unused-code
-   test/add-unit-tests
-   chore/update-docker-compose
-   docs/add-api-instructions
-   ```
+Branch names must be `main` or `<type>/<description>`, where the type is one of `feature`, `hotfix`, `bugfix`, `refactor`, `test`, `chore` or `docs`. The description starts with a letter and uses letters, digits and hyphens. A pre-commit hook enforces this.
 
-2. **Make your change.** Add or update tests alongside it — see
-   [`docs/testing.md`](./docs/testing.md). If you're adding a new feature
-   module, [`docs/adding-a-feature-module.md`](./docs/adding-a-feature-module.md)
-   walks through the `todo` module as a template.
+```text
+feature/user-authentication
+bugfix/fix-login-error
+docs/add-api-instructions
+```
 
-3. **Commit using [Conventional Commits](https://www.conventionalcommits.org/)**,
-   enforced by Commitlint on every commit:
+## Commits
 
-   ```text
-   feat(cache): add TTL override per key
-   fix(auth): correct token expiry check
-   docs(readme): fix lint script name
-   ```
+Use [Conventional Commits](https://www.conventionalcommits.org/). Commitlint checks every commit.
 
-   `lint-staged` runs Biome/Ultracite automatically on staged files at commit time
-   (fix anything it flags before committing), and a `pre-push` hook runs the type-check
-   and the unit tests. `make check` runs lint, type-check and unit tests on demand.
+```text
+feat(cache): add TTL override per key
+fix(auth): correct token expiry check
+docs(readme): fix lint script name
+```
 
-4. **Open a pull request against `main`.** Fill out the PR template — it
-   maps directly to what CI checks. CI checks that the Node/pnpm pins agree, then runs
-   lint, typecheck, unit tests with coverage thresholds, the build, `pnpm audit`, e2e
-   tests against real Postgres/Valkey service containers, the migration drift check, a
-   Docker image build and smoke test, and CodeQL (see
-   [`docs/testing.md`](./docs/testing.md)). `make ci` reproduces everything except the
-   Docker and CodeQL jobs locally. All checks must pass before merge. If you change an
-   entity, include the migration (`make migration-gen NAME=...`).
+`lint-staged` runs Biome on staged files at commit time. A `pre-push` hook runs the type-check and the unit tests.
+
+## Before you open a pull request
+
+```bash
+make check     # lint, typecheck and unit tests
+make e2e       # needs Postgres and Redis
+```
+
+- **Tests.** Add or update tests with your change. See [Testing](docs/guides/testing.md).
+- **Schema changes.** Run `make migration-gen NAME=...`, read the SQL, and commit the migration with the entity change.
+- **New environment variables.** Add them to the config class, `.env.example`, `.env.test.local.example` and [Environment variables](docs/reference/environment-variables.md).
+- **New feature module.** Follow [Adding a feature module](docs/guides/adding-a-feature-module.md). `todo` is the template.
+- **Docs.** Update the page that describes anything you changed, in the same pull request. See [Writing docs](docs/contributing/writing-docs.md).
+
+## Open the pull request
+
+Open it against `main` and fill in the template. CI checks that the Node and pnpm pins agree, then runs lint, typecheck, unit tests with coverage thresholds, the build, `pnpm audit`, e2e tests against real Postgres and Valkey, the migration drift check, a Docker build and smoke test, and CodeQL. All checks must pass before merge. `make ci` reproduces everything except the Docker and CodeQL jobs. See [CI/CD](docs/operations/ci-cd.md).
 
 ## Architecture decisions
 
-If your change makes a significant, hard-to-reverse decision (a new
-dependency, a structural pattern future contributors would otherwise
-re-litigate), add an ADR under [`docs/adr/`](./docs/adr/) using
-[`docs/adr/0000-template.md`](./docs/adr/0000-template.md). Don't
-retroactively write one for existing, unrelated decisions.
+If your change makes a significant decision that is hard to reverse, such as a new dependency or a structural pattern, add an ADR under [`docs/adr/`](docs/adr/README.md) using [the template](docs/adr/0000-template.md). Don't write ADRs after the fact for existing decisions.
 
-## Reporting bugs and requesting features
+## Bugs and feature requests
 
-Open an issue with reproduction steps (for bugs) or the problem you're
-trying to solve (for features). For security issues, do **not** open a
-public issue — see [`SECURITY.md`](./SECURITY.md) for how to report
-privately.
+Open an issue. For a bug, include steps to reproduce. For a feature, describe the problem you're trying to solve. For security issues, don't open a public issue. See [`SECURITY.md`](SECURITY.md).
 
-## Code of conduct
+## More detail
 
-This project follows the [Code of Conduct](./CODE_OF_CONDUCT.md).
+[Development workflow](docs/contributing/development-workflow.md) and [Code conventions](docs/contributing/code-conventions.md) have the full version. This project follows the [Code of Conduct](CODE_OF_CONDUCT.md).

@@ -38,7 +38,7 @@ export function configureApp(app: NestExpressApplication): ConfiguredApp {
 
   // configure trusted proxies for deployments behind load balancers or reverse proxies.
   // this enables accurate client IP extraction from X-Forwarded-For headers,
-  // driven by APP_TRUST_PROXY — see docs/configuration.md.
+  // driven by APP_TRUST_PROXY — see docs/architecture/configuration.md.
   // Do NOT hardcode this to `true`: that would trust X-Forwarded-For from any
   // source, which lets a caller spoof its own IP and defeat IP-based rate limiting.
   app.set("trust proxy", appConfigs.trustProxy);
