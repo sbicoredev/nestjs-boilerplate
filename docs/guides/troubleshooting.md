@@ -96,7 +96,8 @@ SWC, tsx and esbuild don't emit decorator metadata. Give every `@Column` an expl
 Check that:
 
 - `OTEL_SDK_DISABLED` is not `true`,
-- `OTEL_EXPORTER_OTLP_ENDPOINT` is set (locally `http://localhost:4318`) and reachable,
+- `OTEL_EXPORTER_OTLP_ENDPOINT` is set (locally `http://localhost:4318`; from the `app` container `http://aspire-dashboard:18890`) and reachable,
+- for the dashboard's **Structured logs** page, `APP_LOG_SERVICE=opentelemetry`. With the default `console` nothing is sent as logs,
 - telemetry still starts before Nest. `main.ts` imports `opentelemetry.ts` first.
 
 Metrics are pushed over OTLP. There is no `/metrics` endpoint to scrape.

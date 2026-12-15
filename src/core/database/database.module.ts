@@ -24,8 +24,6 @@ import { databaseConfig } from "~/configs/database.config.js";
               }
             : false,
           autoLoadEntities: true,
-          synchronize:
-            appConfigs.environment !== "production" && databaseConfigs.sync,
           // Never "query": TypeORM prints the bound parameters, which here
           // include password and refresh-token hashes (same rule as
           // data-source.ts).

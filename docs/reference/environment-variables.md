@@ -24,15 +24,13 @@ Copy `.env.example` to `.env` (`make setup` does it). Every variable is validate
 
 ## Database
 
-| Variable                     | Required | Default    | Description                                                                                                    |
-| ---------------------------- | -------- | ---------- | -------------------------------------------------------------------------------------------------------------- |
-| `DB_URL`                     | yes      |            | Connection string, for example `postgres://postgres:postgres@127.0.0.1:5432/nestjs-boilerplate-dev`            |
-| `DB_TYPE`                    | no       | `postgres` | `postgres`, `mysql` or `mariadb`. Only Postgres is covered by the shipped migration and CI                     |
-| `DB_MAX_CONNECTIONS`         | no       | `10`       | Pool size (1 to 100)                                                                                           |
-| `DB_CONNECT_TIMEOUT`         | no       | `10`       | Connect timeout (1 to 100)                                                                                     |
-| `DB_SYNC`                    | no       | `false`    | Let TypeORM sync the schema from entities. Development only, and never in production. Use migrations           |
-| `DB_ENABLE_SSL`              | no       | `true`     | Use TLS. `.env.example` sets `false` because the Compose database has no TLS                                   |
-| `DB_SSL_REJECT_UNAUTHORIZED` | no       | `true`     | Verify the server certificate chain. Set `false` for a provider whose certificate doesn't chain to a public CA |
+| Variable                     | Required | Default | Description                                                                                                    |
+| ---------------------------- | -------- | ------- | -------------------------------------------------------------------------------------------------------------- |
+| `DB_URL`                     | yes      |         | Connection string, for example `postgres://postgres:postgres@127.0.0.1:5432/nestjs-boilerplate-dev`            |
+| `DB_MAX_CONNECTIONS`         | no       | `10`    | Pool size (1 to 100)                                                                                           |
+| `DB_CONNECT_TIMEOUT`         | no       | `10`    | Connect timeout (1 to 100)                                                                                     |
+| `DB_ENABLE_SSL`              | no       | `true`  | Use TLS. `.env.example` sets `false` because the Compose database has no TLS                                   |
+| `DB_SSL_REJECT_UNAUTHORIZED` | no       | `true`  | Verify the server certificate chain. Set `false` for a provider whose certificate doesn't chain to a public CA |
 
 ## Redis
 
@@ -117,14 +115,14 @@ These are read directly by the seed script, not by a config class.
 
 OpenTelemetry reads the standard `OTEL_*` variables. The telemetry bootstrap loads the env file before the SDK starts, so values in `.env` are picked up.
 
-| Variable                      | Description                                                                                       |
-| ----------------------------- | ------------------------------------------------------------------------------------------------- |
-| `OTEL_SDK_DISABLED`           | `true` turns the SDK off. CI and the e2e config do this                                           |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | Where to push traces and metrics. Locally `http://localhost:4318`, which is the Grafana container |
-| `OTEL_SERVICE_NAME`           | Service name in traces. `.env.example` uses `${APP_NAME}`                                         |
-| `OTEL_SERVICE_VERSION`        | Service version. `.env.example` uses `${APP_VERSION}`                                             |
-| `OTEL_RESOURCE_ATTRIBUTES`    | Extra resource attributes, comma-separated `key=value` pairs                                      |
-| `OTEL_LOG_LEVEL`              | Verbosity of the SDK's own diagnostics                                                            |
+| Variable                      | Description                                                                                                     |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `OTEL_SDK_DISABLED`           | `true` turns the SDK off. CI and the e2e config do this                                                         |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Where to push OTLP/HTTP telemetry. Locally `http://localhost:4318`. In production, your OpenTelemetry Collector |
+| `OTEL_SERVICE_NAME`           | Service name in traces. `.env.example` uses `${APP_NAME}`                                                       |
+| `OTEL_SERVICE_VERSION`        | Service version. `.env.example` uses `${APP_VERSION}`                                                           |
+| `OTEL_RESOURCE_ATTRIBUTES`    | Extra resource attributes, comma-separated `key=value` pairs                                                    |
+| `OTEL_LOG_LEVEL`              | Verbosity of the SDK's own diagnostics                                                                          |
 
 See [Observability](../operations/observability.md).
 
@@ -138,9 +136,7 @@ These configure `docker-compose.yaml` itself, not the app. All have defaults.
 | `DB_PORT`, `REDIS_PORT`                | `5432`, `6379`                                   | Published ports                                                                             |
 | `REDIS_INSIGHT_PORT`                   | `5540`                                           | RedisInsight                                                                                |
 | `MAILPIT_UI_PORT`, `MAILPIT_SMTP_PORT` | `8025`, `1025`                                   | Mailpit                                                                                     |
-| `GRAFANA_PORT`                         | `3001`                                           | Grafana                                                                                     |
-| `GRAFANA_USERNAME`, `GRAFANA_PASSWORD` | `admin`, `admin`                                 | Grafana admin (login is off locally)                                                        |
-| `PROMETHEUS_RETENTION_PERIOD`          | `7`                                              | Days of metrics to keep                                                                     |
+| `ASPIRE_DASHBOARD_PORT`                | `18888`                                          | Aspire Dashboard UI                                                                         |
 | `APP_PREFIX`, `APP_PORT`               | `nestjs-boilerplate`, `3000`                     | Compose project name, container names, image name and the published app port                |
 
 `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET` are **required** by Compose for every command. See [Docker](../operations/docker.md).

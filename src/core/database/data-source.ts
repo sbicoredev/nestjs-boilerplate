@@ -11,7 +11,7 @@ import { loadEnv } from "~/common/utils/load-env.js";
  * outside src/configs/*.config.ts": these entry points run outside Nest's
  * DI container, so there is no ConfigService / validatedConfig() available.
  * It reads the same env vars as src/configs/database.config.ts (DB_URL,
- * DB_TYPE, DB_ENABLE_SSL, DB_SSL_REJECT_UNAUTHORIZED) and the same env file
+ * DB_ENABLE_SSL, DB_SSL_REJECT_UNAUTHORIZED) and the same env file
  * as core/core.module.ts (`.env.test.local` under NODE_ENV=test, else
  * `.env`; `${VAR}` references are expanded), but does its own lightweight,
  * unvalidated parsing.
@@ -37,9 +37,7 @@ const sslRejectUnauthorized =
   process.env.DB_SSL_REJECT_UNAUTHORIZED !== "false";
 
 export default new DataSource({
-  type:
-    (process.env.DB_TYPE as "mariadb" | "mysql" | "postgres" | undefined) ??
-    "postgres",
+  type: "postgres",
   url: process.env.DB_URL,
   ssl: enableSSL ? { rejectUnauthorized: sslRejectUnauthorized } : false,
   entities: [`${root}/**/*.entity.{ts,js}`],

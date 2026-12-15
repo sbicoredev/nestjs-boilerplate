@@ -15,8 +15,6 @@ flowchart LR
     ready -- no --> hold([Held out of rotation])
 ```
 
-Migrations never run at app boot, so they are a step of their own. See [ADR 3](../adr/0003-explicit-migrations-not-boot-time-sync.md).
-
 ## Environment
 
 In production you must provide at least:
@@ -102,7 +100,7 @@ Set `QUEUE_WORKER_ENABLED=false` on API replicas and `true` on dedicated worker 
 
 - Purge old rows of `refresh_tokens` and `one_time_tokens` on a schedule. See [Authentication](../architecture/authentication.md#trade-offs).
 - Watch for warnings from `FailOpenThrottlerGuard`, `CacheService` and `EmailQueue`. They mean Redis is unreachable and protection or emails are being skipped. See [ADR 7](../adr/0007-fail-open-redis-dependencies.md).
-- Set `APP_LOG_SERVICE=opentelemetry` to send logs over OTLP. See [Observability](observability.md).
+- Set `APP_LOG_SERVICE=opentelemetry` to send logs over OTLP, and point `OTEL_EXPORTER_OTLP_ENDPOINT` at your OpenTelemetry Collector. See [Observability](observability.md#production).
 - Bump Node and pnpm together. See [Configuration files](../reference/configuration-files.md#version-pins).
 
 ## Check a release without Docker

@@ -1,6 +1,6 @@
 # Data layer
 
-PostgreSQL through TypeORM, connected with a single `DB_URL`. Postgres 18 is what Docker Compose and CI use. `DB_TYPE` also accepts MySQL and MariaDB, but the shipped migration and CI target Postgres.
+PostgreSQL through TypeORM, connected with a single `DB_URL`. Postgres 18 is what Docker Compose and CI use.
 
 For how to write migrations, see [Database and migrations](../guides/database-and-migrations.md). For the tables, see [Database schema](../reference/database-schema.md).
 
@@ -8,13 +8,12 @@ For how to write migrations, see [Database and migrations](../guides/database-an
 
 There are two separate TypeORM configurations. Know which is which.
 
-|                      | `src/core/database/database.module.ts`              | `src/core/database/data-source.ts`                                          |
-| -------------------- | --------------------------------------------------- | --------------------------------------------------------------------------- |
-| Used by              | the running app (`@nestjs/typeorm`)                 | the migration CLI and the seed script only                                  |
-| Reads config through | `ConfigService` (validated)                         | `process.env` after `loadEnv()`, because plain scripts have no DI container |
-| `synchronize`        | `DB_SYNC=true` and not production (default `false`) | always `false`                                                              |
-| Migrations           | none registered, `migrationsRun: false`             | this is the migration runner                                                |
-| Query logging        | errors, warnings and migrations; never queries      | same                                                                        |
+|                      | `src/core/database/database.module.ts`         | `src/core/database/data-source.ts`                                          |
+| -------------------- | ---------------------------------------------- | --------------------------------------------------------------------------- |
+| Used by              | the running app (`@nestjs/typeorm`)            | the migration CLI and the seed script only                                  |
+| Reads config through | `ConfigService` (validated)                    | `process.env` after `loadEnv()`, because plain scripts have no DI container |
+| Migrations           | none registered, `migrationsRun: false`        | this is the migration runner                                                |
+| Query logging        | errors, warnings and migrations; never queries | same                                                                        |
 
 Both read the same env file (`.env`, or `.env.test.local` under `NODE_ENV=test`), and real environment variables win over it.
 
@@ -45,8 +44,6 @@ flowchart LR
     mig -- success --> roll[Roll out app replicas]
     mig -- failure --> stop([Stop the deploy])
 ```
-
-The reasoning is in [ADR 3](../adr/0003-explicit-migrations-not-boot-time-sync.md).
 
 ## Pool size and TLS
 

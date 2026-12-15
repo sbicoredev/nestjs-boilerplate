@@ -14,11 +14,9 @@ describe("DatabaseConfig", () => {
   it("applies documented defaults when only the required field is set", () => {
     const config = validatedConfig(baseEnv, DatabaseConfig);
 
-    expect(config.type).toBe("postgres");
     expect(config.enableSSL).toBe(true);
     expect(config.connectTimeout).toBe(10);
     expect(config.maxConnections).toBe(10);
-    expect(config.sync).toBe(false);
   });
 
   it("has no default for DB_URL, so it's genuinely required", () => {
@@ -27,36 +25,12 @@ describe("DatabaseConfig", () => {
     );
   });
 
-  it("only accepts a known DB_TYPE value", () => {
-    expect(() =>
-      validatedConfig({ ...baseEnv, DB_TYPE: "mongodb" }, DatabaseConfig)
-    ).toThrow(CONFIG_VALIDATION_FAILED);
-  });
-
-  it("accepts each supported DB_TYPE", () => {
-    for (const type of ["postgres", "mysql", "mariadb"]) {
-      const config = validatedConfig(
-        { ...baseEnv, DB_TYPE: type },
-        DatabaseConfig
-      );
-      expect(config.type).toBe(type);
-    }
-  });
-
   it("converts DB_ENABLE_SSL string values into a real boolean", () => {
     const config = validatedConfig(
       { ...baseEnv, DB_ENABLE_SSL: "false" },
       DatabaseConfig
     );
     expect(config.enableSSL).toBe(false);
-  });
-
-  it("converts DB_SYNC string values into a real boolean", () => {
-    const config = validatedConfig(
-      { ...baseEnv, DB_SYNC: "true" },
-      DatabaseConfig
-    );
-    expect(config.sync).toBe(true);
   });
 
   it("rejects DB_CONNECT_TIMEOUT above the allowed maximum", () => {

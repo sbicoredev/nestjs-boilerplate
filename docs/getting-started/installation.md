@@ -1,6 +1,6 @@
 # Installation
 
-Get the API running locally with Postgres, Valkey (a Redis-compatible store), a mail catcher and an optional Grafana stack.
+Get the API running locally with Postgres, Valkey (a Redis-compatible store), a mail catcher and the Aspire Dashboard for traces, logs and metrics.
 
 ## Prerequisites
 
@@ -18,7 +18,7 @@ Get the API running locally with Postgres, Valkey (a Redis-compatible store), a 
 ```bash
 git clone <your-fork-url> && cd nestjs-boilerplate
 make setup          # check toolchain, install deps, create .env and .env.test.local
-make docker-up      # postgres, valkey, redisinsight, mailpit, grafana lgtm
+make docker-up      # postgres, valkey, redisinsight, mailpit, aspire dashboard
 make migration-run  # create the schema
 make seed           # optional: create the admin user
 make dev            # watch mode on http://localhost:3000
@@ -46,7 +46,7 @@ Once the app is up:
 | Liveness and readiness | <http://localhost:3000/livez>, `/readyz`, `/health`                  |
 | Mailpit                | <http://localhost:8025>                                              |
 | RedisInsight           | <http://localhost:5540> (add a database: host `valkey`, port `6379`) |
-| Grafana                | <http://localhost:3001>                                              |
+| Aspire Dashboard       | <http://localhost:18888>                                             |
 
 The probe routes live at the server root, not under `/api`.
 
@@ -68,13 +68,13 @@ The development JWT secrets in `.env.example` contain `change-me`. They are reje
 
 `make docker-up` starts:
 
-| Service         | Purpose                                               | Address                                         |
-| --------------- | ----------------------------------------------------- | ----------------------------------------------- |
-| `postgres`      | primary database (Postgres 18)                        | `127.0.0.1:5432`                                |
-| `valkey`        | cache (db 0), rate limit (db 1), queue (db 2)         | `127.0.0.1:6379`                                |
-| `redis-insight` | browse Redis keys                                     | `http://localhost:5540`                         |
-| `mailpit`       | catches outgoing email                                | `http://localhost:8025`, SMTP `1025`            |
-| `otel-lgtm`     | Grafana, Loki, Tempo, Prometheus and an OTLP receiver | `http://localhost:3001`, OTLP `4317` and `4318` |
+| Service            | Purpose                                            | Address                                          |
+| ------------------ | -------------------------------------------------- | ------------------------------------------------ |
+| `postgres`         | primary database (Postgres 18)                     | `127.0.0.1:5432`                                 |
+| `valkey`           | cache (db 0), rate limit (db 1), queue (db 2)      | `127.0.0.1:6379`                                 |
+| `redis-insight`    | browse Redis keys                                  | `http://localhost:5540`                          |
+| `mailpit`          | catches outgoing email                             | `http://localhost:8025`, SMTP `1025`             |
+| `aspire-dashboard` | traces, logs and metrics UI, plus an OTLP receiver | `http://localhost:18888`, OTLP `4317` and `4318` |
 
 Compose refuses to run unless `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET` are defined, even for infrastructure-only commands. `.env` from `make setup` defines them. See [Docker](../operations/docker.md).
 

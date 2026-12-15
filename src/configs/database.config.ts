@@ -2,7 +2,6 @@ import { registerAs } from "@nestjs/config";
 import { Expose } from "class-transformer";
 import {
   IsBoolean,
-  IsIn,
   IsNotEmpty,
   IsNumber,
   IsOptional,
@@ -12,7 +11,6 @@ import {
 } from "class-validator";
 
 import { DB_CONFIG_TOKEN } from "~/common/constants/config.js";
-import { DB_MAP } from "~/common/constants/mappings.js";
 import { AsBoolean } from "~/common/decorators/as-boolean.decorator.js";
 import { validatedConfig } from "~/common/utils/validate-config.js";
 
@@ -22,11 +20,7 @@ export class DatabaseConfig {
   @IsNotEmpty()
   url: string;
 
-  @Expose({ name: "DB_TYPE" })
-  @IsString()
-  @IsIn(Object.values(DB_MAP))
-  @IsOptional()
-  type: keyof typeof DB_MAP = "postgres";
+  type: "postgres" | "mysql" = "postgres";
 
   /** In seconds */
   @Expose({ name: "DB_CONNECT_TIMEOUT" })
@@ -42,12 +36,6 @@ export class DatabaseConfig {
   @IsNumber()
   @IsOptional()
   maxConnections: number = 10;
-
-  @Expose({ name: "DB_SYNC" })
-  @IsBoolean()
-  @AsBoolean()
-  @IsOptional()
-  sync: boolean = false;
 
   // Defaults to true: most managed Postgres providers (RDS, Supabase,
   // Neon, etc.) require TLS on the connection. Set DB_ENABLE_SSL=false

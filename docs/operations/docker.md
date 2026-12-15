@@ -51,20 +51,20 @@ make docker-run                                      # plus migrations, then the
 docker compose --profile migrate run --rm migrate    # migrations only
 ```
 
-| Service          | Image (pinned in the file)   | Local address                                             |
-| ---------------- | ---------------------------- | --------------------------------------------------------- |
-| `postgres`       | `postgres:18.7-alpine`       | `127.0.0.1:5432`                                          |
-| `valkey`         | `valkey/valkey:9.2.2-alpine` | `127.0.0.1:6379` (cache, rate limit and queue)            |
-| `redis-insight`  | `redis/redisinsight:3.10.2`  | `http://localhost:5540`                                   |
-| `mailpit`        | `axllent/mailpit:v1.35.0`    | `http://localhost:8025` (UI), `1025` (SMTP)               |
-| `otel-lgtm`      | `grafana/otel-lgtm:0.42.0`   | `http://localhost:3001` (Grafana), OTLP `4317` and `4318` |
-| `migrate`, `app` | built from the `Dockerfile`  | `app` on `127.0.0.1:3000`                                 |
+| Service            | Image (pinned in the file)                  | Local address                                                       |
+| ------------------ | ------------------------------------------- | ------------------------------------------------------------------- |
+| `postgres`         | `postgres:18.7-alpine`                      | `127.0.0.1:5432`                                                    |
+| `valkey`           | `valkey/valkey:9.2.2-alpine`                | `127.0.0.1:6379` (cache, rate limit and queue)                      |
+| `redis-insight`    | `redis/redisinsight:3.10.2`                 | `http://localhost:5540`                                             |
+| `mailpit`          | `axllent/mailpit:v1.35.0`                   | `http://localhost:8025` (UI), `1025` (SMTP)                         |
+| `aspire-dashboard` | `mcr.microsoft.com/aspire/dashboard:17.0.1` | `http://localhost:18888` (UI), OTLP `4317` (gRPC) and `4318` (HTTP) |
+| `migrate`, `app`   | built from the `Dockerfile`                 | `app` on `127.0.0.1:3000`                                           |
 
 `migrate` and `app` sit behind Compose profiles, so `docker compose up` starts only the infrastructure. `app` waits for `migrate` to complete successfully.
 
 Notes:
 
-- Everything is published on `127.0.0.1` only. The default credentials are for development, and Grafana runs with anonymous admin access.
+- Everything is published on `127.0.0.1` only. The default credentials are for development, and the Aspire Dashboard runs without a login.
 - Postgres 18 images keep data in a version-specific subdirectory of `/var/lib/postgresql`, so the volume is mounted there and not at `.../data`.
 - The `valkey` instance serves three databases: cache (0), rate limit (1) and queue (2).
 
@@ -74,13 +74,13 @@ Compose resolves `${JWT_ACCESS_SECRET:?...}` for the whole file. Both secrets mu
 
 The `app` container runs with `NODE_ENV=production`, so it refuses to boot on those placeholders. Replace them before `make docker-run`. `make gen-secrets` prints a fresh pair.
 
-`.env.docker` holds service-hostname defaults for the `app` and `migrate` services (`postgres`, `valkey`, `mailpit`, `otel-lgtm`) and no secrets. Its values are deliberately unquoted, because `docker run --env-file` keeps quotes as part of the value, while Compose and dotenv strip them.
+`.env.docker` holds service-hostname defaults for the `app` and `migrate` services (`postgres`, `valkey`, `mailpit`, `aspire-dashboard`) and no secrets. Its values are deliberately unquoted, because `docker run --env-file` keeps quotes as part of the value, while Compose and dotenv strip them.
 
 The compose file builds `DB_URL` from `DB_USER`, `DB_PASSWORD` and `DB_NAME`, so the app and the database can't disagree.
 
 ## Variables
 
-Compose-only variables, such as ports and Grafana credentials, are listed in [Environment variables](../reference/environment-variables.md#docker-compose-variables).
+Compose-only variables, such as the published ports, are listed in [Environment variables](../reference/environment-variables.md#docker-compose-variables).
 
 ## Build context
 

@@ -52,7 +52,7 @@ Variables you can override: `PNPM` (default `pnpm`) and `IMAGE` (default `nestjs
 
 | Target           | Does                                                                                |
 | ---------------- | ----------------------------------------------------------------------------------- |
-| `docker-up`      | Start Postgres, Valkey, RedisInsight, Mailpit and Grafana                           |
+| `docker-up`      | Start Postgres, Valkey, RedisInsight, Mailpit and Aspire Dashboard                  |
 | `docker-down`    | Stop the stack, keep the volumes                                                    |
 | `docker-logs`    | Follow the logs                                                                     |
 | `docker-ps`      | Show the stack's containers, including the `app` profile                            |

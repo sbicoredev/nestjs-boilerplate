@@ -6,7 +6,7 @@ Thanks for helping out. This page covers the mechanics of making a change. To un
 
 ```bash
 make setup          # toolchain check, install, .env files
-make docker-up      # Postgres, Valkey, Mailpit, Grafana
+make docker-up      # Postgres, Valkey, Mailpit, Aspire Dashboard
 make migration-run
 make dev
 ```

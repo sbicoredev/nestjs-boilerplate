@@ -117,7 +117,7 @@ seed: ## Create the admin user from SEED_ADMIN_* (idempotent)
 	$(PNPM) run seed
 
 ##@ Docker
-docker-up: ## Start the infrastructure: Postgres, Valkey, RedisInsight, Mailpit, Grafana LGTM
+docker-up: ## Start the infrastructure: Postgres, Valkey, RedisInsight, Mailpit, Aspire Dashboard
 	docker compose up -d
 
 docker-down: ## Stop the stack (keeps volumes)

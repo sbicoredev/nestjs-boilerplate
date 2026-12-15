@@ -16,7 +16,7 @@ Full documentation is in [`docs/`](docs/README.md): architecture, guides, refere
 - **Two-tier caching.** An in-memory LRU plus Redis behind `CacheService`, and an opt-in `@HttpCache()` for whole responses. See [Caching](docs/architecture/caching.md).
 - **Rate limiting.** A global `@nestjs/throttler` guard on its own Redis connection, stricter limits on auth routes, and fail-open behaviour when Redis is down.
 - **Structured logging.** Pino with request-ID correlation, secret redaction, and a stack trace on every logged 5xx.
-- **Tracing and metrics.** OpenTelemetry auto-instrumentation exported over OTLP, with a local Grafana stack in `docker-compose.yaml`.
+- **Tracing and metrics.** OpenTelemetry auto-instrumentation exported over OTLP, with the [Aspire Dashboard](https://aspire.dev/dashboard/standalone/) as the local backend in `docker-compose.yaml`.
 - **One error format.** Every error and validation failure is an RFC 9457 Problem Details response.
 - **Health probes.** `/livez`, `/readyz` and `/health` at the server root.
 - **Validated configuration.** One typed class per domain, checked at boot. Placeholder secrets are rejected in production and staging.
@@ -27,7 +27,7 @@ Full documentation is in [`docs/`](docs/README.md): architecture, guides, refere
 - **Security defaults.** A strict Helmet CSP, configurable CORS, an explicit trust-proxy setting, whitelist validation and compression. See [Security](docs/operations/security.md).
 - **Graceful shutdown.** Always on. It stops accepting work, drains in-flight requests, closes the queue worker and flushes telemetry.
 - **Tooling.** Biome through Ultracite, Husky with lint-staged and commitlint, Vitest and Supertest, a Makefile, GitHub Actions with CodeQL, and Dependabot.
-- **Docker.** A multi-stage production `Dockerfile` and a Compose stack with Postgres, Valkey, RedisInsight, Mailpit and Grafana LGTM, plus optional `migrate` and `app` services.
+- **Docker.** A multi-stage production `Dockerfile` and a Compose stack with Postgres, Valkey, RedisInsight, Mailpit and the Aspire Dashboard, plus optional `migrate` and `app` services.
 
 ## Tech stack
 
@@ -44,7 +44,7 @@ Full documentation is in [`docs/`](docs/README.md): architecture, guides, refere
 | Redis (local)                 | Valkey                                                                                                                          |
 | Logging                       | `nestjs-pino`                                                                                                                   |
 | Tracing and metrics           | OpenTelemetry SDK with OTLP export                                                                                              |
-| Observability backend (local) | `grafana/otel-lgtm`                                                                                                             |
+| Observability backend (local) | Aspire Dashboard (`mcr.microsoft.com/aspire/dashboard`)                                                                         |
 | i18n                          | `nestjs-i18n`                                                                                                                   |
 | Email                         | `@nestjs-modules/mailer` with Handlebars                                                                                        |
 | API docs                      | `@nestjs/swagger` with Scalar                                                                                                   |
@@ -63,7 +63,7 @@ git clone https://github.com/sbicoredev/nestjs-boilerplate.git
 cd nestjs-boilerplate
 
 make setup          # check toolchain, install deps, create .env and .env.test.local
-make docker-up      # Postgres, Valkey, RedisInsight, Mailpit, Grafana LGTM
+make docker-up      # Postgres, Valkey, RedisInsight, Mailpit, Aspire Dashboard
 make migration-run  # create the schema (the app never migrates at boot)
 make seed           # optional: create the admin user from SEED_ADMIN_*
 make dev            # watch mode
@@ -79,7 +79,7 @@ The app listens on `APP_PORT` (default `3000`) under `APP_ROUTE_PREFIX` (default
 | Probes            | <http://localhost:3000/livez>, `/readyz`, `/health` (not under `/api`) |
 | Mailpit           | <http://localhost:8025>                                                |
 | RedisInsight      | <http://localhost:5540>                                                |
-| Grafana           | <http://localhost:3001>                                                |
+| Aspire Dashboard  | <http://localhost:18888> (traces, logs, metrics)                       |
 
 Try it: `POST /api/auth/register`, open the verification email in Mailpit, `POST /api/auth/login`, then call `/api/todos` with the access token. More in [Installation](docs/getting-started/installation.md).
 

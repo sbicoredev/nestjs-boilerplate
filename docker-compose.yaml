@@ -74,7 +74,7 @@ services:
   # (add a database: host `valkey`, port 6379).
   redis-insight:
     container_name: ${APP_PREFIX:-nestjs-boilerplate}-redis-insight
-    image: redis/redisinsight:3.10.2
+    image: redis/redisinsight:3.6
     depends_on:
       valkey:
         condition: service_healthy
@@ -98,30 +98,40 @@ services:
     networks:
       - backend
 
-  # Grafana + Loki + Tempo + Prometheus + an OTLP receiver in one container.
-  # Point the app at it with OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
-  # and open Grafana at http://localhost:${GRAFANA_PORT:-3001}.
-  # Login is disabled and anonymous users are admins: development only.
-  otel-lgtm:
-    container_name: ${APP_PREFIX:-nestjs-boilerplate}-otel-lgtm
-    image: grafana/otel-lgtm:0.42.0
+  # Standalone Aspire Dashboard: OTLP receiver and UI for traces, logs and
+  # metrics at http://localhost:${ASPIRE_DASHBOARD_PORT:-18888}.
+  #
+  # A host-run app sends OTLP to http://localhost:4318. Inside the compose
+  # network use http://aspire-dashboard:18890 (container ports, not the
+  # published ones).
+  #
+  # Development only: no login, and OTLP accepts any sender. Ports are bound to
+  # 127.0.0.1 and AllowedHosts rejects other Host headers. To require the
+  # browser token, remove ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS and read
+  # the login URL from `docker compose logs aspire-dashboard`.
+  #
+  # `run` persistence keeps earlier runs in the volume, unencrypted.
+  # `make docker-reset` deletes them.
+  aspire-dashboard:
+    container_name: ${APP_PREFIX:-nestjs-boilerplate}-aspire-dashboard
+    image: mcr.microsoft.com/aspire/dashboard:17.0.1
     environment:
-      LGTM_MODES: local
-      ENABLE_LOGS_ALL: "true"
-      PROMETHEUS_EXTRA_ARGS: "--storage.tsdb.retention.time=${PROMETHEUS_RETENTION_PERIOD:-7}d"
-      GF_PLUGINS_PREINSTALL: grafana-pyroscope-app
-      GF_SECURITY_ADMIN_USER: ${GRAFANA_USERNAME:-admin}
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
-      GF_AUTH_ANONYMOUS_ENABLED: "true"
-      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
-      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS: "true"
+      DASHBOARD__OTLP__SUPPRESSUNSECUREDMESSAGE: "true"
+      AllowedHosts: localhost;127.0.0.1;aspire-dashboard
+      ASPIRE_DASHBOARD_APPLICATION_NAME: ${APP_PREFIX:-nestjs-boilerplate}
+      ASPIRE_DASHBOARD_PERSISTENCE_MODE: run
+      ASPIRE_DASHBOARD_DATA_DIRECTORY: /home/app/dashboard-data
     volumes:
-      - otel-lgtm-data:/data
+      # The image runs as a non-root user whose home is /home/app. Mount there:
+      # a path that does not exist in the image would be created root-owned and
+      # the dashboard could not write to it.
+      - aspire-dashboard-data:/home/app
     restart: unless-stopped
     ports:
-      - 127.0.0.1:${GRAFANA_PORT:-3001}:3000
-      - 127.0.0.1:4317:4317 # OTLP gRPC receiver
-      - 127.0.0.1:4318:4318 # OTLP HTTP receiver
+      - 127.0.0.1:${ASPIRE_DASHBOARD_PORT:-18888}:18888 # UI
+      - 127.0.0.1:4317:18889 # OTLP gRPC receiver
+      - 127.0.0.1:4318:18890 # OTLP HTTP receiver
     networks:
       - backend
 
@@ -182,7 +192,7 @@ services:
 volumes:
   postgres-data:
   redis-insight-data:
-  otel-lgtm-data:
+  aspire-dashboard-data:
 
 networks:
   backend:

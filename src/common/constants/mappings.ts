@@ -19,12 +19,6 @@ export const LOG_SERVICE_MAP = {
   opentelemetry: "opentelemetry",
 } as const;
 
-export const DB_MAP = {
-  postgres: "postgres",
-  mysql: "mysql",
-  mariadb: "mariadb",
-} as const;
-
 export const EMAIL_TEMPLATE_MAP = {
   "verify-email": "verify-email",
   "reset-password": "reset-password",

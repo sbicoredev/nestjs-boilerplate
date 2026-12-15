@@ -6,7 +6,7 @@ Logging, request correlation, tracing, metrics and health checks. All of it is w
 
 `src/core/observability/logger/logger.module.ts` configures `nestjs-pino`.
 
-- **Format.** Structured JSON by default. With `APP_LOG_SERVICE=console` (the local default) it is pretty-printed through `pino-pretty`. With `APP_LOG_SERVICE=opentelemetry`, logs are also shipped over OTLP.
+- **Destination.** `APP_LOG_SERVICE=console` (the default) pretty-prints through `pino-pretty`. `opentelemetry` sends structured records over OTLP and prints nothing to the console.
 - **Correlation.** Every log line in a request's lifecycle carries that request's ID. See [Request context](#request-context).
 - **Level by status.** HTTP request logs are `error` for 5xx, `warn` for 4xx and `info` otherwise.
 - **Redaction.** `loggingRedactPaths` redacts these values from request logs: the `authorization`, `proxy-authorization` and `x-api-key` headers, and `req.body.token`, `refreshToken`, `accessToken`, `email`, `password`, `oldPassword` and `newPassword`. They appear as `[Redacted]`. This covers **inbound request logging only**. It doesn't touch values you log yourself, so follow the example of `EmailService.send()`, which deliberately doesn't log the recipient.
@@ -45,17 +45,18 @@ Metrics are **pushed** over OTLP. There is **no `/metrics` endpoint** to scrape.
 
 ```mermaid
 flowchart LR
-    app["App process<br/>OpenTelemetry SDK"] -- "OTLP :4318 (HTTP)" --> lgtm
-    subgraph lgtm [grafana/otel-lgtm]
-        tempo[Tempo<br/>traces]
-        loki[Loki<br/>logs]
-        prom[Prometheus<br/>metrics]
-        graf[Grafana]
-    end
-    tempo --> graf
+    app["App process<br/>OpenTelemetry SDK"]
+    app -- "local: OTLP/HTTP :4318" --> aspire["Aspire Dashboard<br/>traces, logs, metrics"]
+    app -- "production: OTLP/HTTP" --> col[OpenTelemetry Collector]
+    col --> tempo[Tempo<br/>traces]
+    col --> loki[Loki<br/>logs]
+    col --> prom[Prometheus or Mimir<br/>metrics]
+    tempo --> graf[Grafana]
     loki --> graf
     prom --> graf
 ```
+
+The app only speaks OTLP, so local and production differ by environment variables alone.
 
 ### Load order matters
 
@@ -81,11 +82,44 @@ Use `trace.getTracer()` and `metrics.getMeter()` from `@opentelemetry/api` where
 
 ## Local stack
 
-The `otel-lgtm` service in `docker-compose.yaml` bundles Grafana, Loki (logs), Tempo (traces) and Prometheus (metrics) behind one OTLP receiver on `4317` (gRPC) and `4318` (HTTP).
+The `aspire-dashboard` service in `docker-compose.yaml` runs the standalone [Aspire Dashboard](https://aspire.dev/dashboard/standalone/), an OTLP receiver with a UI for traces, logs and metrics.
 
-To use it, set `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318` (uncomment it in `.env`) and open Grafana at <http://localhost:3001> (`GRAFANA_PORT`). Anonymous admin access is on for local convenience only.
+| Port      | Container | Host (`127.0.0.1`)                |
+| --------- | --------- | --------------------------------- |
+| UI        | `18888`   | `18888` (`ASPIRE_DASHBOARD_PORT`) |
+| OTLP/gRPC | `18889`   | `4317`                            |
+| OTLP/HTTP | `18890`   | `4318` (used by the app)          |
+
+- App on your host: the OTLP default, `http://localhost:4318`, already points at it. Open <http://localhost:18888>.
+- App in Compose: `.env.docker` sets `http://aspire-dashboard:18890`. Inside the Compose network the container port applies, not the published one.
+- Logs show up only with `APP_LOG_SERVICE=opentelemetry` (see [Logging](#logging)).
+
+The dashboard runs without a login and its OTLP endpoints accept any sender. Every port is bound to `127.0.0.1` and `AllowedHosts` rejects other `Host` headers, so don't publish them on another interface. To require a login, remove `ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS` and take the token URL from `docker compose logs aspire-dashboard`.
+
+Telemetry is held in memory, capped at the dashboard's defaults (100,000 logs and 100,000 traces). With `run` persistence it is also written, unencrypted, to the `aspire-dashboard-data` volume, so earlier runs (up to 10 per application) survive a restart. `make docker-reset FORCE=1` deletes it.
+
+Coming from the previous Grafana container: `GRAFANA_PORT`, `GRAFANA_USERNAME`, `GRAFANA_PASSWORD` and `PROMETHEUS_RETENTION_PERIOD` no longer do anything. Run `docker compose down --remove-orphans` to remove the old container, and delete its data volume by hand (`docker volume ls`). `make docker-reset` only removes volumes the compose file still declares.
 
 Compose also runs RedisInsight at <http://localhost:5540> (add a database with host `valkey`, port `6379`) to browse cache, rate-limit and queue keys, and Mailpit at <http://localhost:8025> for outgoing email. Neither Valkey nor Mailpit exposes Prometheus metrics here, and nothing scrapes them.
+
+## Production
+
+Send telemetry to an OpenTelemetry Collector that forwards to your Grafana stack: Tempo for traces, Loki for logs, Prometheus or Mimir for metrics. This repository doesn't provision the Collector or the backends (see [Deployment](deployment.md)). The Aspire Dashboard isn't meant for production: it keeps data in memory and its OTLP endpoints are open by default.
+
+Set these on the API and worker deployments:
+
+| Variable                                         | Example                           | Notes                                                                                                                          |
+| ------------------------------------------------ | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`                    | `http://otel-collector:4318`      | The Collector's OTLP/HTTP base URL. The SDK appends `/v1/traces`, `/v1/metrics` and `/v1/logs`                                 |
+| `OTEL_EXPORTER_OTLP_HEADERS`                     | `Authorization=Bearer <token>`    | Only if the receiver needs auth. Applies to traces, metrics and logs                                                           |
+| `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG` | `parentbased_traceidratio`, `0.1` | Head sampling. Unset, every trace is recorded                                                                                  |
+| `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`  |                                   | Identify the service and environment in your backend. Use distinct names if the API and the worker run as separate deployments |
+| `APP_LOG_SERVICE`                                | `opentelemetry`                   | Sends logs to the Collector. `console` prints `pino-pretty` text, not JSON                                                     |
+
+- Traces and metrics go out over HTTP/protobuf (the `-proto` exporter packages), and the log transport defaults to the same. Use the Collector's `4318` receiver, not `4317`.
+- Don't set `OTEL_EXPORTER_OTLP_PROTOCOL=grpc`. It moves only the log transport to gRPC.
+- `shutdownTelemetry()` flushes with a 10 second cap (see [Shutdown](#shutdown)). Keep the termination grace period longer than that plus the 5 second request drain.
+- Metrics are pushed. If Prometheus expects to scrape, enable its OTLP receiver or have the Collector expose a Prometheus exporter.
 
 ## Health checks
 

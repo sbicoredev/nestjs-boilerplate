@@ -72,13 +72,13 @@ Decisions that are hard to reverse are recorded in [`adr/`](adr/README.md), one 
 | -------------------------------------------------------------------- | -------------------------------------------------- |
 | [1](adr/0001-typed-validated-config-per-domain.md)                   | Typed, validated, per-domain configuration         |
 | [2](adr/0002-two-tier-cache.md)                                      | Two-tier cache (memory and Redis)                  |
-| [3](adr/0003-explicit-migrations-not-boot-time-sync.md)              | Explicit migrations, never at boot                 |
 | [4](adr/0004-separate-liveness-and-readiness-probes.md)              | Separate liveness, readiness and health endpoints  |
 | [5](adr/0005-typescript-7-and-6-side-by-side.md)                     | TypeScript 7 for type-checking, 6 for the Nest CLI |
 | [6](adr/0006-stateless-access-tokens-and-database-refresh-tokens.md) | Stateless access tokens, database refresh tokens   |
 | [7](adr/0007-fail-open-redis-dependencies.md)                        | Redis-backed helpers fail open                     |
 | [8](adr/0008-bullmq-email-queue.md)                                  | Email through a BullMQ queue                       |
 | [9](adr/0009-opt-in-http-cache.md)                                   | HTTP response caching is opt-in                    |
+| [10](adr/0010-aspire-dashboard-locally-collector-in-production.md)   | Aspire Dashboard locally, Collector in production  |
 
 ## Related files in the repository root
 

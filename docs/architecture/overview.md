@@ -110,7 +110,6 @@ Notes on the steps above:
 ## Principles
 
 - **Fail at boot, not at first use.** Every config domain is validated before the app serves traffic. See [ADR 1](../adr/0001-typed-validated-config-per-domain.md).
-- **Migrations, never `synchronize`.** Schema changes are reviewed and applied as their own deploy step. See [ADR 3](../adr/0003-explicit-migrations-not-boot-time-sync.md).
 - **Redis is an optimisation, not a dependency.** The cache, rate limiter and queue degrade instead of returning 500s. See [ADR 7](../adr/0007-fail-open-redis-dependencies.md).
 - **Private by default.** A route needs a valid token unless it is marked `@Public()`.
 - **Liveness is not readiness.** A database outage should take an instance out of rotation, not restart it. See [ADR 4](../adr/0004-separate-liveness-and-readiness-probes.md).
