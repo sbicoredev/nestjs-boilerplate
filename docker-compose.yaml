@@ -90,7 +90,7 @@ services:
   # (Mailpit can expose Prometheus metrics, but it is not enabled here.)
   mailpit:
     container_name: ${APP_PREFIX:-nestjs-boilerplate}-mail
-    image: axllent/mailpit:v1.35.0
+    image: axllent/mailpit:v1.35.1
     restart: unless-stopped
     ports:
       - 127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025
