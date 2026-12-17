@@ -6,6 +6,10 @@ export const CORS_HEADERS = [
   "Authorization",
   "X-Requested-With",
   "X-Request-Id",
+  "X-Correlation-Id",
+  // W3C Trace Context, so browser RUM / other services can join a trace.
+  "Traceparent",
+  "Tracestate",
 ];
 export const CORS_METHODS = [
   "GET",

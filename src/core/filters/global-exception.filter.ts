@@ -11,6 +11,7 @@ import {
   UnprocessableEntityException,
 } from "@nestjs/common";
 import { HttpAdapterHost } from "@nestjs/core";
+import { trace } from "@opentelemetry/api";
 
 import type { ProblemDetails } from "~/common/error/problem-details.js";
 import type { NestRequest, NestResponse } from "~/common/types.js";
@@ -18,6 +19,8 @@ import { formatValidationErrors } from "~/common/utils/format-validation-errors.
 import { snakeToTitleCase } from "~/common/utils/string-helper.js";
 
 import { HttpContext } from "../http-context/http-context.js";
+import { sanitizeUrl } from "../observability/logger/sanitize-url.js";
+import { recordSpanError } from "../observability/tracing/tracing.service.js";
 
 type TerminusHealthCheckResult = {
   status: string;
@@ -64,6 +67,10 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       ...problem,
       timestamp: new Date().toISOString(),
       requestId: this.httpContext.getRequestId(),
+      // Quote these to support: they find the exact trace and every log
+      // line of the business transaction.
+      correlationId: this.httpContext.getCorrelationId(),
+      traceId: this.httpContext.getTraceId(),
       ...(extensions || {}),
     };
 
@@ -93,11 +100,16 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     ) {
       return;
     }
+    // Put the failure on the trace too (message, type, stack as an event).
+    const span = trace.getActiveSpan();
+    if (span) {
+      recordSpanError(span, exception);
+    }
     const reason =
       exception instanceof Error ? exception.message : String(exception);
     const stack = exception instanceof Error ? exception.stack : undefined;
     this.logger.error(
-      `${req.method} ${requestUrl} failed with ${problem.status} (requestId=${problem.requestId}): ${reason}`,
+      `${req.method} ${sanitizeUrl(requestUrl)} failed with ${problem.status} (requestId=${problem.requestId}): ${reason}`,
       stack
     );
   }

@@ -8,6 +8,7 @@ import { authConfig } from "~/configs/auth.config.js";
 import { cacheConfig } from "~/configs/cache.config.js";
 import { databaseConfig } from "~/configs/database.config.js";
 import { emailConfig } from "~/configs/email.config.js";
+import { observabilityConfig } from "~/configs/observability.config.js";
 import { queueConfig } from "~/configs/queue.config.js";
 import { ratelimiterConfig } from "~/configs/ratelimiter.config.js";
 import { redisConfig } from "~/configs/redis.config.js";
@@ -41,6 +42,7 @@ import { RatelimiterModule } from "./ratelimiter/ratelimiter.module.js";
         emailConfig,
         authConfig,
         queueConfig,
+        observabilityConfig,
       ],
       envFilePath: resolveEnvFilePath(),
       expandVariables: true,
@@ -54,7 +56,6 @@ import { RatelimiterModule } from "./ratelimiter/ratelimiter.module.js";
     RatelimiterModule,
     QueueModule,
     HttpContextModule.forRoot(),
-    // ObservabilityModule should be placed below the HttpContext module for the req id generation
     ObservabilityModule,
     EmailModule,
   ],

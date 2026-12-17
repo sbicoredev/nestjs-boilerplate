@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [ main ]
+    # `v1.2.3` tags publish the semver image tags (see docker-publish).
+    tags: [ "v*.*.*" ]
 
 # Cancel superseded runs of the same PR / branch.
 concurrency:
@@ -47,7 +49,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
       # TypeScript 7 (`tsc`) type-checks src/ and test/; the Nest CLI build
-      # uses the TypeScript 6 alias (see docs/adr/0005-typescript-7-and-6-side-by-side.md).
+      # uses the TypeScript 6 alias (see docs/adr/0005).
       - run: pnpm exec tsc -v
       - run: pnpm run typecheck
 
@@ -91,7 +93,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
-      - run: pnpm audit --audit-level=high
+      # Production dependencies only; fails on high and critical advisories.
+      - run: pnpm audit --prod --audit-level=high
 
   e2e:
     name: E2E tests
@@ -270,3 +273,151 @@ jobs:
       - name: Container logs
         if: failure()
         run: docker logs app || true
+
+  # Builds the production image and scans it with Trivy. Runs on every push
+  # and pull request. This job holds no registry credentials on purpose: it
+  # runs third-party scanner code. Publishing is a separate job below.
+  docker-scan:
+    name: Docker build and Trivy scan
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    needs: [ lint, typecheck, unit, build ]
+    permissions:
+      contents: read
+      # Only to upload SARIF to the Security tab (code scanning).
+      security-events: write
+    env:
+      SCAN_TAG: local/nestjs-boilerplate:scan
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Same build inputs as docker-publish, so its layers come from the cache.
+      - name: Build the production image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: production
+          pull: true
+          load: true
+          push: false
+          provenance: false
+          tags: ${{ env.SCAN_TAG }}
+          build-args: |
+            NODE_VERSION=${{ env.NODE_VERSION }}
+            PNPM_VERSION=${{ env.PNPM_VERSION }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # The SARIF report comes first and never fails, so findings reach the
+      # Security tab even when the gate step below fails the job.
+      #
+      # Pinned to a full commit SHA: never switch this to a moving tag. Update
+      # it on purpose and check the SHA first, for example with
+      # `git ls-remote https://github.com/aquasecurity/trivy-action v0.36.0`.
+      - name: Trivy scan (SARIF report)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.77.0
+          image-ref: ${{ env.SCAN_TAG }}
+          scanners: vuln
+          format: sarif
+          output: trivy.sarif
+          severity: HIGH,CRITICAL
+          limit-severities-for-sarif: true
+          ignore-unfixed: true
+          exit-code: "0"
+
+      - name: Upload SARIF to the Security tab
+        # Pull requests from forks get a read-only token that cannot upload.
+        # A private repository without GitHub Advanced Security rejects the
+        # upload. Neither should fail the build, because the gate below still
+        # prints every finding in the log.
+        if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: trivy.sarif
+          category: trivy
+
+      # The gate: fails the job on HIGH or CRITICAL vulnerabilities that
+      # already have a fix. Unfixed ones are not shown. To accept a specific
+      # CVE, add it to .trivyignore with a reason.
+      - name: Trivy scan (gate)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.77.0
+          image-ref: ${{ env.SCAN_TAG }}
+          scanners: vuln
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+  # Pushes the image to GitHub Container Registry (ghcr.io). It runs only for
+  # pushes to main or a v*.*.* tag, and only after every other job passed.
+  # Pull requests never publish.
+  docker-publish:
+    name: Publish image to GHCR
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    needs:
+      [
+        pins,
+        lint,
+        typecheck,
+        unit,
+        build,
+        e2e,
+        migrations,
+        docker,
+        docker-scan,
+      ]
+    if: ${{ github.event_name == 'push' }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # main      -> latest, sha-<short>
+      # v1.2.3    -> 1.2.3, 1.2, sha-<short>
+      # The action lower-cases the image name.
+      - name: Image tags and labels
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,format=short
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+
+      # Same inputs as the scanned build, so this comes from the cache.
+      - name: Build and push the image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: production
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            NODE_VERSION=${{ env.NODE_VERSION }}
+            PNPM_VERSION=${{ env.PNPM_VERSION }}
+          cache-from: type=gha

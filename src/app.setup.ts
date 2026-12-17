@@ -16,6 +16,7 @@ import {
 } from "./common/constants/security.js";
 import type { Configurations } from "./common/types.js";
 import { setupOpenApi } from "./common/utils/setup-openapi.js";
+import { EXPOSED_OBSERVABILITY_HEADERS } from "./core/observability/observability.constants.js";
 
 export interface ConfiguredApp {
   /** Path the API docs UI is mounted on, or undefined when it is not mounted. */
@@ -66,6 +67,8 @@ export function configureApp(app: NestExpressApplication): ConfiguredApp {
     origin: appConfigs.corsOrigins,
     methods: appConfigs.corsAllowedMethods,
     allowedHeaders: appConfigs.corsAllowedHeaders,
+    // Without this, browsers hide these response headers from front-end code.
+    exposedHeaders: EXPOSED_OBSERVABILITY_HEADERS,
     credentials: true,
   });
 

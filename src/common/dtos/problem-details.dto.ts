@@ -50,10 +50,27 @@ export class ProblemDetailsDto {
   readonly code: string;
 
   @ApiProperty({
-    description: "Extension member: this app's per-request correlation id.",
+    description:
+      "Extension member: this service's id for the request (also the `x-request-id` response header).",
     example: "018f0000-0000-7000-8000-000000000000",
   })
   readonly requestId: string;
+
+  @ApiProperty({
+    description:
+      "Extension member: id of the business transaction this request belongs to. Equals `requestId` unless the caller (or an upstream service) supplied `x-correlation-id`.",
+    example: "018f0000-0000-7000-8000-000000000000",
+    required: false,
+  })
+  readonly correlationId?: string;
+
+  @ApiProperty({
+    description:
+      "Extension member: W3C trace id of this request, present when tracing is enabled. Look it up in the tracing backend.",
+    example: "4bf92f3577b34da6a3ce929d0e0e4736",
+    required: false,
+  })
+  readonly traceId?: string;
 
   @ApiProperty({
     description: "Extension member: when this occurrence happened.",

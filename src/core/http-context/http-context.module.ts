@@ -1,11 +1,14 @@
 import { type DynamicModule, Global, Module } from "@nestjs/common";
-import { isUUID } from "class-validator";
 import { ClsModule } from "nestjs-cls";
 
-import type { NestRequest } from "~/common/types.js";
-import { uuidv7 } from "~/common/utils/uuidv7.js";
+import type { NestRequest, NestResponse } from "~/common/types.js";
 
-import { X_REQUEST_ID } from "./http-context.constants.js";
+import { resolveRequestIds } from "../observability/context/request-ids.js";
+import {
+  CLS_CORRELATION_ID,
+  X_CORRELATION_ID,
+  X_REQUEST_ID,
+} from "../observability/observability.constants.js";
 import { HttpContext } from "./http-context.js";
 
 @Global() // Make the providers available application-wide without needing to import the module everywhere
@@ -20,18 +23,15 @@ export class HttpContextModule {
           middleware: {
             mount: true,
             generateId: true,
-            idGenerator: (req: NestRequest) => {
-              const incomingRequestId = req.headers[X_REQUEST_ID]?.toString();
-              if (incomingRequestId && isUUID(incomingRequestId)) {
-                req.id = incomingRequestId;
-                return req.id;
-              }
-
-              const generatedRequestId = uuidv7();
-              req.id = generatedRequestId;
-              req.headers[X_REQUEST_ID] = generatedRequestId;
-
-              return generatedRequestId;
+            // A safe caller-supplied x-request-id is kept, anything else is
+            // replaced by a UUIDv7 (see core/observability/context).
+            idGenerator: (req: NestRequest) => resolveRequestIds(req).requestId,
+            setup: (cls, req: NestRequest, res: NestResponse) => {
+              const { requestId, correlationId } = resolveRequestIds(req);
+              cls.set(CLS_CORRELATION_ID, correlationId);
+              // Echo both ids so a client (or a gateway log) can quote them.
+              res.setHeader(X_REQUEST_ID, requestId);
+              res.setHeader(X_CORRELATION_ID, correlationId);
             },
           },
         }),

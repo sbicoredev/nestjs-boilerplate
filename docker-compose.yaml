@@ -74,7 +74,7 @@ services:
   # (add a database: host `valkey`, port 6379).
   redis-insight:
     container_name: ${APP_PREFIX:-nestjs-boilerplate}-redis-insight
-    image: redis/redisinsight:3.6
+    image: redis/redisinsight:3.10.2
     depends_on:
       valkey:
         condition: service_healthy
@@ -186,6 +186,8 @@ services:
     restart: unless-stopped
     ports:
       - 127.0.0.1:${APP_PORT:-3000}:3000
+      # Prometheus scrape endpoint (METRICS_PORT), loopback only.
+      - 127.0.0.1:${METRICS_PORT:-9464}:9464
     networks:
       - backend
 

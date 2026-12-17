@@ -13,14 +13,15 @@ Write an ADR when a decision is hard to reverse and future contributors would ot
 
 ## Index
 
-| ADR                                                              | Decision                                           | Status   |
-| ---------------------------------------------------------------- | -------------------------------------------------- | -------- |
-| [1](0001-typed-validated-config-per-domain.md)                   | Typed, validated, per-domain configuration         | Accepted |
-| [2](0002-two-tier-cache.md)                                      | Two-tier cache (memory and Redis)                  | Accepted |
-| [4](0004-separate-liveness-and-readiness-probes.md)              | Separate liveness, readiness and health endpoints  | Accepted |
-| [5](0005-typescript-7-and-6-side-by-side.md)                     | TypeScript 7 for type-checking, 6 for the Nest CLI | Accepted |
-| [6](0006-stateless-access-tokens-and-database-refresh-tokens.md) | Stateless access tokens, database refresh tokens   | Accepted |
-| [7](0007-fail-open-redis-dependencies.md)                        | Redis-backed helpers fail open                     | Accepted |
-| [8](0008-bullmq-email-queue.md)                                  | Email through a BullMQ queue                       | Accepted |
-| [9](0009-opt-in-http-cache.md)                                   | HTTP response caching is opt-in                    | Accepted |
-| [10](0010-aspire-dashboard-locally-collector-in-production.md)   | Aspire Dashboard locally, Collector in production  | Accepted |
+| ADR                                                              | Decision                                            | Status   |
+| ---------------------------------------------------------------- | --------------------------------------------------- | -------- |
+| [1](0001-typed-validated-config-per-domain.md)                   | Typed, validated, per-domain configuration          | Accepted |
+| [2](0002-two-tier-cache.md)                                      | Two-tier cache (memory and Redis)                   | Accepted |
+| [3](0003-opentelemetry-first-observability-contract.md)          | One observability contract: ids, OTel, metrics port | Accepted |
+| [4](0004-separate-liveness-and-readiness-probes.md)              | Separate liveness, readiness and health endpoints   | Accepted |
+| [5](0005-typescript-7-and-6-side-by-side.md)                     | TypeScript 7 for type-checking, 6 for the Nest CLI  | Accepted |
+| [6](0006-stateless-access-tokens-and-database-refresh-tokens.md) | Stateless access tokens, database refresh tokens    | Accepted |
+| [7](0007-fail-open-redis-dependencies.md)                        | Redis-backed helpers fail open                      | Accepted |
+| [8](0008-bullmq-email-queue.md)                                  | Email through a BullMQ queue                        | Accepted |
+| [9](0009-opt-in-http-cache.md)                                   | HTTP response caching is opt-in                     | Accepted |
+| [10](0010-aspire-dashboard-locally-collector-in-production.md)   | Aspire Dashboard locally, Collector in production   | Accepted |

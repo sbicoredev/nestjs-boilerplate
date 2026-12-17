@@ -18,7 +18,7 @@ Copy `.env.example` to `.env` (`make setup` does it). Every variable is validate
 | `APP_CORS_ORIGINS`         | no       | closed (`false`)                         | Comma-separated list of allowed origins. The `127.0.0.1` twin of a `localhost` origin is added automatically                                                                  |
 | `APP_CORS_ALLOWED_METHODS` | no       | `GET,POST,PATCH,PUT,DELETE,OPTIONS,HEAD` | Allowed CORS methods                                                                                                                                                          |
 | `APP_LOG_LEVEL`            | no       | `info`                                   | `trace`, `debug`, `info`, `warn`, `error` or `fatal`                                                                                                                          |
-| `APP_LOG_SERVICE`          | no       | `console`                                | `console` pretty-prints locally. `opentelemetry` also ships logs over OTLP                                                                                                    |
+| `APP_LOG_SERVICE`          | no       | `console`                                | `console` pretty-prints (development only). `json` writes JSON lines to stdout (production). `opentelemetry` is `json` plus OTLP log export                                   |
 | `APP_FALLBACK_LANGUAGE`    | no       | `en`                                     | Locale used when none matches. See [Internationalization](../guides/internationalization.md)                                                                                  |
 | `APP_DEBUG`                | no       | `false`                                  | When `true`, request logs include the request body. Only the fields listed in [Observability](../operations/observability.md#logging) are redacted. Keep it off in production |
 
@@ -113,16 +113,28 @@ These are read directly by the seed script, not by a config class.
 
 ## Observability
 
-OpenTelemetry reads the standard `OTEL_*` variables. The telemetry bootstrap loads the env file before the SDK starts, so values in `.env` are picked up.
+OpenTelemetry reads the standard `OTEL_*` variables. The telemetry bootstrap loads the env file before the SDK starts, so values in `.env` are picked up. Variables you leave unset get environment-aware defaults (staging/production: 10 % parent-based sampling, gzip, 30 s metric interval; see [Observability](../operations/observability.md)).
 
-| Variable                      | Description                                                                                                     |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `OTEL_SDK_DISABLED`           | `true` turns the SDK off. CI and the e2e config do this                                                         |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | Where to push OTLP/HTTP telemetry. Locally `http://localhost:4318`. In production, your OpenTelemetry Collector |
-| `OTEL_SERVICE_NAME`           | Service name in traces. `.env.example` uses `${APP_NAME}`                                                       |
-| `OTEL_SERVICE_VERSION`        | Service version. `.env.example` uses `${APP_VERSION}`                                                           |
-| `OTEL_RESOURCE_ATTRIBUTES`    | Extra resource attributes, comma-separated `key=value` pairs                                                    |
-| `OTEL_LOG_LEVEL`              | Verbosity of the SDK's own diagnostics                                                                          |
+| Variable                                         | Default                                                  | Description                                                                                                     |
+| ------------------------------------------------ | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `OTEL_SDK_DISABLED`                              |                                                          | `true` turns the SDK off. CI and the e2e config do this                                                         |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`                    | `http://localhost:4318`                                  | Where to push OTLP/HTTP telemetry. In production, your OpenTelemetry Collector                                  |
+| `OTEL_SERVICE_NAME`                              | `nestjs-boilerplate`                                     | Service name. Kebab-case, no spaces                                                                             |
+| `OTEL_SERVICE_VERSION`                           | `${APP_VERSION}`                                         | Service version                                                                                                 |
+| `OTEL_RESOURCE_ATTRIBUTES`                       |                                                          | Extra resource attributes, comma-separated `key=value`, no spaces. `deployment.environment.name` is set for you |
+| `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG` | `parentbased_traceidratio`, `0.1` (deployed)             | Head sampling. Unset in development means everything                                                            |
+| `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER`  | `otlp`                                                   | `none` disables that signal's OTLP export                                                                       |
+| `OTEL_LOGS_EXPORTER`                             | `otlp` with `APP_LOG_SERVICE=opentelemetry`, else `none` | OTLP log export                                                                                                 |
+| `OTEL_NODE_ENABLED_INSTRUMENTATIONS`             | `http,undici,pg,ioredis,redis,runtime-node,host-metrics` | Instrumentation allow-list                                                                                      |
+| `OTEL_NODE_RESOURCE_DETECTORS`                   | `env,host,os,serviceinstance`                            | Resource detectors (`process` is off on purpose)                                                                |
+| `OTEL_METRIC_EXPORT_INTERVAL`                    | `30000` deployed, `5000` development                     | Metric push interval in ms                                                                                      |
+| `OTEL_EXPORTER_OTLP_COMPRESSION`                 | `gzip` (deployed)                                        | OTLP payload compression                                                                                        |
+| `OTEL_LOG_LEVEL`                                 | `info`                                                   | Verbosity of the SDK's own diagnostics                                                                          |
+| `METRICS_ENABLED`                                | `true`                                                   | Serve the Prometheus scrape endpoint                                                                            |
+| `METRICS_HOST`                                   | `0.0.0.0`                                                | Interface of the separate metrics listener. Use `127.0.0.1` unless something else must reach it                 |
+| `METRICS_PORT`                                   | `9464`                                                   | Port of the metrics listener                                                                                    |
+| `METRICS_PATH`                                   | `/metrics`                                               | Path that serves metrics                                                                                        |
+| `METRICS_AUTH_TOKEN`                             |                                                          | Optional bearer token (16+ characters). Prefer a NetworkPolicy and add the token as defence in depth            |
 
 See [Observability](../operations/observability.md).
 

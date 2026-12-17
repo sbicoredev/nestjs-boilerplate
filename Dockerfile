@@ -78,6 +78,8 @@ COPY --chown=nestjs:nodejs package.json ./package.json
 
 USER nestjs
 EXPOSE 3000
+# Prometheus scrape listener (METRICS_PORT). Do not route it via public ingress.
+EXPOSE 9464
 
 # /livez is a static liveness check (it does not touch Postgres or Redis, so a
 # dependency outage never makes the orchestrator restart the container).

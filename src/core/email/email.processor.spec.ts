@@ -11,8 +11,10 @@ const data = { to: "a@b.c", template: "verify-email" } as SendEmailOptions;
 describe("EmailProcessor", () => {
   function build() {
     const emailService = { send: vi.fn() };
+    const cls = { run: (fn: () => unknown) => fn(), set: vi.fn() };
     const processor = new EmailProcessor(
       emailService as never,
+      cls as never,
       {
         concurrency: 7,
       } as never
@@ -22,7 +24,10 @@ describe("EmailProcessor", () => {
 
   it("sends the job payload through EmailService", async () => {
     const { emailService, processor } = build();
-    await processor.process({ data } as Job<SendEmailOptions>);
+    await processor.process({
+      data,
+      queueName: "email",
+    } as Job<SendEmailOptions>);
     expect(emailService.send).toHaveBeenCalledWith(data);
   });
 
@@ -30,7 +35,7 @@ describe("EmailProcessor", () => {
     const { emailService, processor } = build();
     emailService.send.mockRejectedValue(new Error("smtp down"));
     await expect(
-      processor.process({ data } as Job<SendEmailOptions>)
+      processor.process({ data, queueName: "email" } as Job<SendEmailOptions>)
     ).rejects.toThrow("smtp down");
   });
 

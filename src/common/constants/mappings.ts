@@ -15,7 +15,11 @@ export const LOG_LEVEL_MAP = {
 } as const;
 
 export const LOG_SERVICE_MAP = {
+  /** Pretty, colourised text. Development only. */
   console: "console",
+  /** One JSON object per line on stdout. The production default. */
+  json: "json",
+  /** JSON on stdout AND shipped over OTLP. */
   opentelemetry: "opentelemetry",
 } as const;
 

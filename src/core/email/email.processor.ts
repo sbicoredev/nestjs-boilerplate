@@ -2,9 +2,11 @@ import { OnWorkerEvent, Processor, WorkerHost } from "@nestjs/bullmq";
 import { Inject, Logger, type OnApplicationBootstrap } from "@nestjs/common";
 import type { ConfigType } from "@nestjs/config";
 import type { Job } from "bullmq";
+import { ClsService } from "nestjs-cls";
 
 import { queueConfig } from "~/configs/queue.config.js";
 
+import { runInJobContext } from "../queue/job-context.js";
 import { EMAIL_QUEUE } from "./email.constants.js";
 import { EmailService, type SendEmailOptions } from "./email.service.js";
 
@@ -25,6 +27,7 @@ export class EmailProcessor
 
   constructor(
     private readonly emailService: EmailService,
+    private readonly cls: ClsService,
     @Inject(queueConfig.KEY)
     private readonly queueConfigs: ConfigType<typeof queueConfig>
   ) {
@@ -36,8 +39,12 @@ export class EmailProcessor
     this.worker.concurrency = this.queueConfigs.concurrency;
   }
 
-  async process(job: Job<SendEmailOptions>): Promise<void> {
-    await this.emailService.send(job.data);
+  process(job: Job<SendEmailOptions>): Promise<void> {
+    // Logs written while sending carry the correlation id of the request
+    // that enqueued the job, and the job id.
+    return runInJobContext(this.cls, job, () =>
+      this.emailService.send(job.data)
+    );
   }
 
   @OnWorkerEvent("failed")

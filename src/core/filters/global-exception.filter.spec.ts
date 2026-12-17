@@ -26,6 +26,8 @@ describe("GlobalExceptionFilter", () => {
   let logger: { error: Mock };
   let httpContext: {
     getRequestId: Mock;
+    getCorrelationId: Mock;
+    getTraceId: Mock;
   };
   let httpAdapter: {
     getRequestUrl: Mock;
@@ -40,6 +42,8 @@ describe("GlobalExceptionFilter", () => {
       getRequestId: vi
         .fn()
         .mockReturnValue("018f0000-0000-7000-8000-000000000000"),
+      getCorrelationId: vi.fn().mockReturnValue("corr-0000-0000-0000"),
+      getTraceId: vi.fn().mockReturnValue("4bf92f3577b34da6a3ce929d0e0e4736"),
     };
     httpAdapter = {
       getRequestUrl: vi.fn().mockReturnValue("/api/todos/123"),

@@ -3,62 +3,140 @@
 import "~/common/utils/load-env.side-effect.js";
 
 import { getNodeAutoInstrumentations } from "@opentelemetry/auto-instrumentations-node";
+import {
+  CompositePropagator,
+  W3CBaggagePropagator,
+  W3CTraceContextPropagator,
+} from "@opentelemetry/core";
 import { OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-proto";
+import { PrometheusExporter } from "@opentelemetry/exporter-prometheus";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-proto";
+import {
+  defaultResource,
+  resourceFromAttributes,
+} from "@opentelemetry/resources";
 import { PeriodicExportingMetricReader } from "@opentelemetry/sdk-metrics";
 import { NodeSDK } from "@opentelemetry/sdk-node";
 import { BatchSpanProcessor } from "@opentelemetry/sdk-trace";
 
-const isProduction = process.env.NODE_ENV === "production";
+import { CorrelationIdPropagator } from "./context/correlation-id.propagator.js";
+import {
+  applyTelemetryEnvDefaults,
+  buildInstrumentationConfig,
+  hasOtlpEndpoint,
+  isDeployedEnvironment,
+  isExporterDisabled,
+  NoiseFilteringSpanProcessor,
+} from "./telemetry-config.js";
 
-/** Paths that are never worth a span: probes, scrapes and browser noise. */
-const IGNORED_PATHS = new Set([
-  "/health",
-  "/livez",
-  "/readyz",
-  "/metrics",
-  "/favicon.ico",
-]);
 const SHUTDOWN_TIMEOUT_MS = 10_000;
+const ATTRIBUTE_VALUE_LENGTH_LIMIT = 4096;
+
+const env = applyTelemetryEnvDefaults(process.env);
+const deployed = isDeployedEnvironment(env);
+
+/** Structured line for the (rare) messages emitted before Nest's logger exists. */
+function bootLog(level: "warn" | "error", message: string, error?: unknown) {
+  process.stderr.write(
+    `${JSON.stringify({
+      level,
+      time: new Date().toISOString(),
+      context: "Telemetry",
+      msg: message,
+      ...(error instanceof Error
+        ? {
+            err: {
+              type: error.name,
+              message: error.message,
+              stack: error.stack,
+            },
+          }
+        : {}),
+    })}\n`
+  );
+}
+
+if (
+  deployed &&
+  env.OTEL_SDK_DISABLED !== "true" &&
+  !hasOtlpEndpoint(env) &&
+  !isExporterDisabled(env, "OTEL_TRACES_EXPORTER")
+) {
+  bootLog(
+    "warn",
+    "OTEL_EXPORTER_OTLP_ENDPOINT is not set: telemetry is sent to http://localhost:4318, which is not a collector in a deployed environment. Set it, or OTEL_TRACES_EXPORTER=none / OTEL_METRICS_EXPORTER=none."
+  );
+}
+
+const metricsEnabled =
+  (env.METRICS_ENABLED ?? "true").toLowerCase() !== "false";
+
+/**
+ * Pull-based metrics for Prometheus. The exporter is a metric reader of the
+ * same SDK, so it sees exactly the same instruments as the OTLP push. It
+ * never opens a port itself (`preventServerStart`): the MetricsModule serves
+ * it on a dedicated, optionally authenticated listener.
+ */
+export const prometheusExporter: PrometheusExporter | undefined =
+  metricsEnabled && env.OTEL_SDK_DISABLED !== "true"
+    ? new PrometheusExporter({ preventServerStart: true })
+    : undefined;
+
+const metricReaders = [
+  ...(isExporterDisabled(env, "OTEL_METRICS_EXPORTER")
+    ? []
+    : [
+        new PeriodicExportingMetricReader({
+          exporter: new OTLPMetricExporter(),
+        }),
+      ]),
+  ...(prometheusExporter ? [prometheusExporter] : []),
+];
+
+const spanProcessors = isExporterDisabled(env, "OTEL_TRACES_EXPORTER")
+  ? []
+  : [
+      new NoiseFilteringSpanProcessor(
+        new BatchSpanProcessor({
+          exporter: new OTLPTraceExporter(),
+          // Standard OTEL_BSP_* variables apply; only the dev delay is ours
+          // so spans show up quickly in the local dashboard.
+          ...(deployed || env.OTEL_BSP_SCHEDULE_DELAY
+            ? {}
+            : { scheduledDelayMillis: 1000 }),
+        })
+      ),
+    ];
 
 export const sdk = new NodeSDK({
-  spanProcessors: [
-    new BatchSpanProcessor({
-      exporter: new OTLPTraceExporter(),
-      maxQueueSize: isProduction ? 1000 : 50,
-      maxExportBatchSize: isProduction ? 200 : 50,
-      exportTimeoutMillis: isProduction ? 5000 : 2000,
-      scheduledDelayMillis: isProduction ? 2000 : 1000,
-    }),
-  ],
-  metricReaders: [
-    // Push Model - OTEL natively recommend
-    new PeriodicExportingMetricReader({
-      exporter: new OTLPMetricExporter(),
-      exportIntervalMillis: isProduction ? 5000 : 2000,
-    }),
-  ],
-  instrumentations: [
-    getNodeAutoInstrumentations({
-      // Disable high-volume instrumentation in production
-      "@opentelemetry/instrumentation-fs": { enabled: false },
-      "@opentelemetry/instrumentation-dns": { enabled: false },
-
-      "@opentelemetry/instrumentation-http": {
-        enabled: true,
-        ignoreIncomingRequestHook: (req) => {
-          const path = (req.url ?? "").split("?")[0] ?? "";
-          return IGNORED_PATHS.has(path);
-        },
-      },
-    }),
-  ],
+  resource: defaultResource().merge(
+    resourceFromAttributes({
+      "service.name": env.OTEL_SERVICE_NAME ?? env.APP_PREFIX ?? "nestjs-app",
+      ...(env.APP_VERSION ? { "service.version": env.APP_VERSION } : {}),
+      "deployment.environment.name": env.NODE_ENV ?? "development",
+    })
+  ),
+  textMapPropagator: new CompositePropagator({
+    propagators: [
+      new W3CTraceContextPropagator(),
+      new W3CBaggagePropagator(),
+      new CorrelationIdPropagator(),
+    ],
+  }),
+  // Bound memory per span (long error messages, SQL text).
+  spanLimits: { attributeValueLengthLimit: ATTRIBUTE_VALUE_LENGTH_LIMIT },
+  spanProcessors,
+  metricReaders,
+  instrumentations: [getNodeAutoInstrumentations(buildInstrumentationConfig())],
 });
 
 let started = false;
 
 /** Starts the SDK. Call before the Nest app is created to capture everything. */
 export function startTelemetry(): void {
+  if (started || env.OTEL_SDK_DISABLED === "true") {
+    return;
+  }
   sdk.start();
   started = true;
 }
@@ -80,7 +158,8 @@ export async function shutdownTelemetry(): Promise<void> {
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<void>((resolve) => {
     timer = setTimeout(() => {
-      console.error(
+      bootLog(
+        "error",
         `OpenTelemetry SDK did not shut down within ${SHUTDOWN_TIMEOUT_MS}ms; continuing`
       );
       resolve();
@@ -91,7 +170,7 @@ export async function shutdownTelemetry(): Promise<void> {
   try {
     await Promise.race([sdk.shutdown(), timeout]);
   } catch (error) {
-    console.error("Error during OpenTelemetry SDK shutdown:", error);
+    bootLog("error", "Error during OpenTelemetry SDK shutdown", error);
   } finally {
     clearTimeout(timer);
   }

@@ -1,6 +1,7 @@
 // biome-ignore assist/source/organizeImports: opentelemetry must be imported (and loads .env) before everything else
 import { startTelemetry } from "~/core/observability/opentelemetry.js";
 
+import { Logger } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { Logger as PinoLogger } from "nestjs-pino";
@@ -11,7 +12,8 @@ import { configureApp } from "./app.setup.js";
 import type { Configurations } from "./common/types.js";
 
 async function bootstrap() {
-  // start otel sdk before the app initializes to capture all telemetry
+  // Start the OTel SDK before the app is created. opentelemetry.ts was
+  // imported first, so its instrumentations are already registered.
   startTelemetry();
 
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
@@ -31,10 +33,12 @@ async function bootstrap() {
 
 bootstrap()
   .then(async ({ app, docsPath }) => {
+    // Through Nest's logger (pino), so these lines are JSON like the rest.
+    const logger = new Logger("Bootstrap");
     const url = await app.getUrl();
-    console.log(`Server listening on ${url}`);
+    logger.log(`Server listening on ${url}`);
     if (docsPath) {
-      console.log(`Scalar OpenAPI is running on: ${url}${docsPath}`);
+      logger.log(`Scalar OpenAPI is running on: ${url}${docsPath}`);
     }
   })
   .catch((err) => {

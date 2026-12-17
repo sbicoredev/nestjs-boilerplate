@@ -6,4 +6,5 @@ export const RATELIMITER_CONFIG_TOKEN = "ratelimiter";
 export const EMAIL_CONFIG_TOKEN = "email";
 export const AUTH_CONFIG_TOKEN = "auth";
 export const QUEUE_CONFIG_TOKEN = "queue";
+export const OBSERVABILITY_CONFIG_TOKEN = "observability";
 export const SWAGGER_PATH = "/docs";
