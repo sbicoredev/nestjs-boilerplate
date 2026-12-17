@@ -74,7 +74,7 @@ services:
   # (add a database: host `valkey`, port 6379).
   redis-insight:
     container_name: ${APP_PREFIX:-nestjs-boilerplate}-redis-insight
-    image: redis/redisinsight:3.10.2
+    image: redis/redisinsight:3.12.0
     depends_on:
       valkey:
         condition: service_healthy
