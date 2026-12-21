@@ -60,6 +60,34 @@ describe("Email queue (e2e, real BullMQ + Redis)", () => {
     expect(app.get(EmailQueue)).toBeInstanceOf(EmailQueue);
   });
 
+  it("reports the real queue's job counts on /health", async () => {
+    const res = await request(app.getHttpServer()).get("/health").expect(200);
+
+    expect(res.body.checks["queue-email"]).toEqual({
+      status: "up",
+      waiting: expect.any(Number),
+      active: expect.any(Number),
+      delayed: expect.any(Number),
+      failed: expect.any(Number),
+    });
+  });
+
+  it("counts() sees a job that is waiting in Redis", async () => {
+    // a queue nobody consumes, so the job stays put long enough to count it
+    const queue = app.get<Queue>(getQueueToken(EMAIL_QUEUE));
+    await queue.pause();
+    try {
+      const before = await app.get(EmailQueue).counts(5000);
+      await queue.add("probe-job", {});
+      const after = await app.get(EmailQueue).counts(5000);
+
+      expect(after.waiting).toBe(before.waiting + 1);
+    } finally {
+      await queue.obliterate({ force: true });
+      await queue.resume();
+    }
+  });
+
   it("registering a user results in a verification email being handed to the mailer", async () => {
     const { email } = await registerUser(app, { name: "Queued Quentin" });
 

@@ -8,6 +8,7 @@
   "linter": {
     "rules": {
       "style": {
+        "noProcessEnv": "error",
         "useImportType": "off",
         "noExcessiveClassesPerFile": "off",
         "noParameterProperties": "off",
@@ -64,5 +65,32 @@
         }
       }
     }
-  }
+  },
+  // Configuration is read through the typed config classes (see
+  // docs/architecture/configuration.md). `process.env` is only allowed where
+  // that isn't possible: the config layer itself, code that runs before Nest
+  // and its DI container exist, standalone scripts, and tests.
+  "overrides": [
+    {
+      "includes": [
+        "src/configs/**",
+        "src/common/utils/load-env.ts",
+        "src/common/utils/load-env.side-effect.ts",
+        "src/core/database/data-source.ts",
+        "src/database/seeds/**",
+        "src/core/observability/opentelemetry.ts",
+        "src/core/observability/telemetry-config.ts",
+        "src/core/observability/tracing/auto-trace.bootstrap.ts",
+        "**/*.spec.ts",
+        "test/**"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noProcessEnv": "off"
+          }
+        }
+      }
+    }
+  ]
 }

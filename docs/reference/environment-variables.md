@@ -2,7 +2,7 @@
 
 Copy `.env.example` to `.env` (`make setup` does it). Every variable is validated at boot by the classes in `src/configs/`, so a missing or malformed value stops the app with a readable error. Real environment variables always win over the file. For how loading works, see [Configuration](../architecture/configuration.md).
 
-"Required" means the app won't boot without it. Booleans accept `true` or `false`. Durations are in seconds unless noted.
+"Required" means the app won't boot without it. Booleans accept `true`/`false`, `1`/`0`, `yes`/`no` and `on`/`off` (any case). Any other value stops the app from booting, so a typo can't silently turn off TLS or rate limiting. Durations are in seconds unless noted.
 
 ## Application
 
@@ -34,10 +34,10 @@ Copy `.env.example` to `.env` (`make setup` does it). Every variable is validate
 
 ## Redis
 
-| Variable                | Required | Default | Description                                                                                           |
-| ----------------------- | -------- | ------- | ----------------------------------------------------------------------------------------------------- |
-| `REDIS_URL`             | yes      |         | `redis://[user:password@]host:port`, with no database path. Each feature picks its own database index |
-| `REDIS_CONNECT_TIMEOUT` | no       | `10`    | Connect timeout (1 to 100)                                                                            |
+| Variable                | Required | Default | Description                                                                                                                                                                                                                       |
+| ----------------------- | -------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `REDIS_URL`             | yes      |         | `redis[s]://[user:password@]host:port`. Each feature picks its own database index (`CACHE_DB`, `RATELIMIT_DB`, `QUEUE_DB`), so a path is ignored. A query string or fragment stops the boot, and so does any other unusable value |
+| `REDIS_CONNECT_TIMEOUT` | no       | `10`    | Connect timeout (1 to 100)                                                                                                                                                                                                        |
 
 ## Cache
 
@@ -90,14 +90,15 @@ See [Queues](../architecture/queues.md).
 
 ## Email
 
-| Variable               | Required                    | Default                 | Description                                            |
-| ---------------------- | --------------------------- | ----------------------- | ------------------------------------------------------ |
-| `EMAIL_FROM_ADDRESS`   | yes                         |                         | Sender address                                         |
-| `EMAIL_FROM_NAME`      | yes                         |                         | Sender name                                            |
-| `EMAIL_PROVIDER`       | no                          | `smtp`                  | `smtp` or `sendgrid`                                   |
-| `SMTP_URL`             | no                          | `smtp://localhost:1025` | `smtp[s]://[user:password@]host:port`. Mailpit locally |
-| `SMTP_CONNECT_TIMEOUT` | no                          | `10`                    | Connect timeout (1 to 100)                             |
-| `SENDGRID_API_KEY`     | when provider is `sendgrid` |                         | Used for SendGrid's SMTP relay                         |
+| Variable               | Required                    | Default                 | Description                                                                                              |
+| ---------------------- | --------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------- |
+| `EMAIL_FROM_ADDRESS`   | yes                         |                         | Sender address                                                                                           |
+| `EMAIL_FROM_NAME`      | yes                         |                         | Sender name                                                                                              |
+| `EMAIL_PROVIDER`       | no                          | `smtp`                  | `smtp` or `sendgrid`                                                                                     |
+| `SMTP_URL`             | in production and staging   | `smtp://localhost:1025` | `smtp[s]://[user:password@]host:port`. Mailpit locally. The default is refused in production and staging |
+| `SMTP_CONNECT_TIMEOUT` | no                          | `10`                    | Seconds to connect and receive the server greeting (1 to 100)                                            |
+| `SMTP_SOCKET_TIMEOUT`  | no                          | `30`                    | Seconds a connected socket may sit idle before the send fails (1 to 600)                                 |
+| `SENDGRID_API_KEY`     | when provider is `sendgrid` |                         | Used for SendGrid's SMTP relay                                                                           |
 
 See [Email](../guides/email.md).
 

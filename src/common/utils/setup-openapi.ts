@@ -1,30 +1,22 @@
-import { INestApplication } from "@nestjs/common";
+import type { INestApplication } from "@nestjs/common";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import { apiReference } from "@scalar/nestjs-api-reference";
 
 interface OpenApiOptions {
-  description?: string;
-  password?: string;
   path: string;
   title: string;
-  username?: string;
-  version?: string;
+  version: string;
 }
 
 export function setupOpenApi(app: INestApplication, options: OpenApiOptions) {
   const config = new DocumentBuilder()
-    .setTitle(options.title || "API")
-    .setDescription(options.description || "API documentation")
-    .setVersion(options.version || "0.0.1")
+    .setTitle(options.title)
+    .setDescription("API documentation")
+    .setVersion(options.version)
     .addBearerAuth(
       { type: "http", scheme: "bearer", bearerFormat: "JWT" },
       "accessToken"
     )
-    .addBearerAuth(
-      { type: "http", scheme: "bearer", bearerFormat: "JWT" },
-      "refreshToken"
-    )
-    .addApiKey({ type: "apiKey", in: "header", name: "x-api-key" }, "apiKey")
     .build();
 
   const document = SwaggerModule.createDocument(app, config);
@@ -32,7 +24,7 @@ export function setupOpenApi(app: INestApplication, options: OpenApiOptions) {
   app.use(
     options.path,
     apiReference({
-      sources: [{ content: document, title: "Api" }],
+      sources: [{ content: document, title: options.title }],
     })
   );
 }

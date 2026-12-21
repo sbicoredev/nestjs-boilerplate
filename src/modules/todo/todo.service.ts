@@ -3,7 +3,10 @@ import { InjectRepository } from "@nestjs/typeorm";
 import { Repository } from "typeorm";
 
 import { type Paginated, paginate } from "~/common/dtos/paginated.dto.js";
+import { paginationOrder } from "~/common/dtos/pagination-query.dto.js";
 import { CacheService } from "~/core/cache/cache.service.js";
+import { CacheKeys } from "~/core/cache/constants.js";
+import type { Cached } from "~/core/cache/serialized.type.js";
 
 import type { CreateTodoDto } from "./dto/create-todo.dto.js";
 import type { ListTodosQueryDto } from "./dto/list-todos-query.dto.js";
@@ -47,17 +50,16 @@ export class TodoService {
           ? {}
           : { isCompleted: query.isCompleted }),
       },
-      order: { [query.sort]: query.order },
+      order: paginationOrder(query),
       skip: query.skip,
       take: query.limit,
     });
     return paginate(todos, total, query);
   }
 
-  findOne(ownerId: string, id: string): Promise<Todo> {
-    return this.cacheService.wrap(
-      { key: "todoDetail", args: [ownerId, id] },
-      () => this.findOneOrFail(ownerId, id)
+  findOne(ownerId: string, id: string): Promise<Cached<Todo>> {
+    return this.cacheService.wrap(CacheKeys.todoDetail(ownerId, id), () =>
+      this.findOneOrFail(ownerId, id)
     );
   }
 
@@ -102,6 +104,6 @@ export class TodoService {
   }
 
   private invalidate(ownerId: string, id: string) {
-    return this.cacheService.del({ key: "todoDetail", args: [ownerId, id] });
+    return this.cacheService.del(CacheKeys.todoDetail(ownerId, id));
   }
 }

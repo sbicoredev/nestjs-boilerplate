@@ -6,6 +6,7 @@ import { getRepositoryToken } from "@nestjs/typeorm";
 import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
 import { CacheService } from "~/core/cache/cache.service.js";
+import { CacheKeys } from "~/core/cache/constants.js";
 
 import { ListTodosQueryDto } from "./dto/list-todos-query.dto.js";
 import { Todo } from "./entities/todo.entity.js";
@@ -77,7 +78,7 @@ describe("TodoService", () => {
 
       expect(todoRepository.findAndCount).toHaveBeenCalledWith({
         where: { ownerId: OWNER },
-        order: { title: "asc" },
+        order: { title: "asc", id: "asc" },
         skip: 20,
         take: 10,
       });
@@ -114,7 +115,7 @@ describe("TodoService", () => {
       const result = await service.findOne(OWNER, "abc");
 
       expect(cacheService.wrap).toHaveBeenCalledWith(
-        { key: "todoDetail", args: [OWNER, "abc"] },
+        CacheKeys.todoDetail(OWNER, "abc"),
         expect.any(Function)
       );
       expect(todoRepository.findOneBy).toHaveBeenCalledWith({
@@ -146,10 +147,9 @@ describe("TodoService", () => {
         isCompleted: true,
       });
       expect(result).toMatchObject({ title: "Old", isCompleted: true });
-      expect(cacheService.del).toHaveBeenCalledWith({
-        key: "todoDetail",
-        args: [OWNER, "abc"],
-      });
+      expect(cacheService.del).toHaveBeenCalledWith(
+        CacheKeys.todoDetail(OWNER, "abc")
+      );
     });
 
     it("treats an empty body as a no-op: no write, no invalidation, no error", async () => {
@@ -181,10 +181,9 @@ describe("TodoService", () => {
       const result = await service.remove(OWNER, "abc");
 
       expect(todoRepository.softRemove).toHaveBeenCalledWith(existing);
-      expect(cacheService.del).toHaveBeenCalledWith({
-        key: "todoDetail",
-        args: [OWNER, "abc"],
-      });
+      expect(cacheService.del).toHaveBeenCalledWith(
+        CacheKeys.todoDetail(OWNER, "abc")
+      );
       expect(result).toBe(existing);
     });
 

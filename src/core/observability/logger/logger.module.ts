@@ -3,8 +3,8 @@ import { INQUIRER } from "@nestjs/core";
 import { type Params, LoggerModule as PinoModule } from "nestjs-pino";
 import pino from "pino";
 
-import type { Configurations } from "~/common/types.js";
 import { appConfig } from "~/configs/app.config.js";
+import type { Configurations } from "~/configs/configurations.js";
 
 import { resolveRequestIds } from "../context/request-ids.js";
 import { logContextMixin } from "./log-context.js";

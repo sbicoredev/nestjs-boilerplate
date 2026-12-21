@@ -242,13 +242,15 @@ If you use tail sampling, set the app to `OTEL_TRACES_SAMPLER=parentbased_always
 
 Three endpoints, served at the **server root, outside `/api`**. They are public and never rate limited.
 
-| Endpoint  | Checks                                              | Use for                        |
-| --------- | --------------------------------------------------- | ------------------------------ |
-| `/health` | Postgres, Redis (rate limiter), memory heap and RSS | diagnostics and dashboards     |
-| `/readyz` | Postgres only                                       | Kubernetes **readiness** probe |
-| `/livez`  | nothing. Returns a static `{ "status": "ok" }`      | Kubernetes **liveness** probe  |
+| Endpoint  | Checks                                                | Use for                        |
+| --------- | ----------------------------------------------------- | ------------------------------ |
+| `/health` | Postgres, Redis, the email queue, memory heap and RSS | diagnostics and dashboards     |
+| `/readyz` | Postgres only                                         | Kubernetes **readiness** probe |
+| `/livez`  | nothing. Returns a static `{ "status": "ok" }`        | Kubernetes **liveness** probe  |
 
 A failing dependency makes `/health` return 503, and `/readyz` too when it is Postgres. The body is a Problem Details document listing the per-indicator `checks`. `/livez` stays 200, so a database outage doesn't restart pods. With Redis down, `/livez` and `/readyz` stay 200 and only `/health` is 503.
+
+The Redis check (`redis-ratelimit`) pings the rate limiter's connection. Every Redis connection in the app is built from the same `REDIS_URL`, so it also shows whether the server is reachable for the cache and the queue. `queue-email` goes over BullMQ's own connection, which can fail separately, and reports the job counts: `waiting`, `active`, `delayed` and `failed`. The counts are informational: only an unreachable queue marks it down, never a large backlog. A growing `failed` or `waiting` is how a stopped worker or a broken mail server shows up.
 
 The memory checks in `/health` fail when heap use passes 70 % of V8's heap limit or RSS passes 80 %.
 

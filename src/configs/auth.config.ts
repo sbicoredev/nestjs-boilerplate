@@ -11,14 +11,22 @@ import {
   MinLength,
 } from "class-validator";
 
-import { AUTH_CONFIG_TOKEN } from "~/common/constants/config.js";
+import {
+  AUTH_CONFIG_TOKEN,
+  STRICT_ENVIRONMENTS,
+} from "~/common/constants/config.js";
 import { validatedConfig } from "~/common/utils/validate-config.js";
 
 const MIN_SECRET_LENGTH = 32;
 const PLACEHOLDER_MARKER = "change-me";
 const SECRET_ENV_KEYS = ["JWT_ACCESS_SECRET", "JWT_REFRESH_SECRET"] as const;
+// Real-looking secrets that earlier revisions of .env.example shipped. They
+// are public, so anyone who copied that file holds forgeable secrets.
+const PUBLISHED_SECRETS = new Set([
+  "pCkrH7t2ozJ3R0YlJH6eCnFyiqmgEHm9G1tiwKMWVLcToLJbx1ibD4I/ckLCjrt6",
+  "H9hNOOwqAIUy5tDsXafEBV5e12IFHejzbmyURCV88ph452UCJ1aSLnZnjoSLAO5G",
+]);
 // Environments where a copy-pasted placeholder secret would be a real hole.
-const STRICT_ENVIRONMENTS = new Set(["production", "staging"]);
 const TRAILING_SLASHES = /\/+$/u;
 const ONE_DAY = 86_400;
 
@@ -94,6 +102,14 @@ export const authConfig = registerAs<AuthConfig>(AUTH_CONFIG_TOKEN, () => {
     const placeholders = SECRET_ENV_KEYS.filter((key) =>
       (process.env[key] ?? "").toLowerCase().includes(PLACEHOLDER_MARKER)
     );
+    const published = SECRET_ENV_KEYS.filter((key) =>
+      PUBLISHED_SECRETS.has(process.env[key] ?? "")
+    );
+    if (published.length > 0) {
+      throw new Error(
+        `Configuration validation failed:\n${published.join(", ")} ${published.length > 1 ? "are secrets" : "is a secret"} that was published in an earlier .env.example. Generate real secrets (e.g. \`openssl rand -base64 48\`).`
+      );
+    }
     if (placeholders.length > 0) {
       throw new Error(
         `Configuration validation failed:\n${placeholders.join(", ")} still contain the "${PLACEHOLDER_MARKER}" placeholder. Generate real secrets (e.g. \`openssl rand -base64 48\`) before running with NODE_ENV=${process.env.NODE_ENV}.`

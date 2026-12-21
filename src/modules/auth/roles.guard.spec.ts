@@ -71,9 +71,12 @@ describe("RolesGuard", () => {
     );
   });
 
-  it("ignores non-HTTP contexts", () => {
+  it.each(["rpc", "ws"])("denies %s contexts", (type) => {
     expect(
-      guard.canActivate(ctx(AdminController, "handler", undefined, "rpc"))
-    ).toBe(true);
+      guard.canActivate(ctx(AdminController, "handler", undefined, type))
+    ).toBe(false);
+    expect(
+      guard.canActivate(ctx(MixedController, "plain", undefined, type))
+    ).toBe(false);
   });
 });

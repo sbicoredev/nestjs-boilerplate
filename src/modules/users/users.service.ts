@@ -8,8 +8,10 @@ import { Repository } from "typeorm";
 
 import type { USER_ROLE_MAP } from "~/common/constants/mappings.js";
 import { type Paginated, paginate } from "~/common/dtos/paginated.dto.js";
+import { paginationOrder } from "~/common/dtos/pagination-query.dto.js";
 import { normalizeEmail } from "~/common/utils/normalize-email.js";
 
+import { authErrors } from "../auth/auth-errors.js";
 import type { ListUsersQueryDto } from "./dto/list-users-query.dto.js";
 import { User } from "./entities/user.entity.js";
 import { usersErrors } from "./users-errors.js";
@@ -60,13 +62,7 @@ export class UsersService {
       return await this.userRepository.save(user);
     } catch (error) {
       if (isUniqueViolation(error)) {
-        throw new ConflictException(
-          {
-            code: "auth.email_taken",
-            message: "An account with this email address already exists",
-          },
-          { cause: error }
-        );
+        throw new ConflictException(authErrors.emailTaken(), { cause: error });
       }
       throw error;
     }
@@ -88,7 +84,7 @@ export class UsersService {
 
   async findAll(query: ListUsersQueryDto): Promise<Paginated<User>> {
     const [users, total] = await this.userRepository.findAndCount({
-      order: { [query.sort]: query.order },
+      order: paginationOrder(query),
       skip: query.skip,
       take: query.limit,
     });

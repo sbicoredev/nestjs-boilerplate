@@ -1,7 +1,6 @@
 import { registerAs } from "@nestjs/config";
 import { Expose } from "class-transformer";
 import {
-  IsBoolean,
   IsNotEmpty,
   IsNumber,
   IsOptional,
@@ -11,7 +10,6 @@ import {
 } from "class-validator";
 
 import { QUEUE_CONFIG_TOKEN } from "~/common/constants/config.js";
-import { AsBoolean } from "~/common/decorators/as-boolean.decorator.js";
 import { validatedConfig } from "~/common/utils/validate-config.js";
 
 export class QueueConfig {
@@ -29,16 +27,6 @@ export class QueueConfig {
   @IsNotEmpty()
   @IsOptional()
   prefix: string = "bull";
-
-  /**
-   * Whether this process consumes jobs. Set to false on API-only replicas
-   * when workers run as a separate deployment.
-   */
-  @Expose({ name: "QUEUE_WORKER_ENABLED" })
-  @IsBoolean()
-  @AsBoolean()
-  @IsOptional()
-  workerEnabled: boolean = true;
 
   /** Jobs processed in parallel by this process's worker. */
   @Expose({ name: "QUEUE_CONCURRENCY" })

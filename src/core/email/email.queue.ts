@@ -10,6 +10,13 @@ import {
 } from "./email.constants.js";
 import type { SendEmailOptions } from "./email.service.js";
 
+export type EmailQueueCounts = {
+  active: number;
+  delayed: number;
+  failed: number;
+  waiting: number;
+};
+
 /**
  * Producer side of the email queue. Request handlers call this instead of
  * `EmailService.send`: the job is persisted in Redis and a worker sends it,
@@ -28,17 +35,11 @@ export class EmailQueue {
   constructor(@InjectQueue(EMAIL_QUEUE) private readonly queue: Queue) {}
 
   async enqueue(options: SendEmailOptions): Promise<boolean> {
-    let timer: NodeJS.Timeout | undefined;
     try {
-      await Promise.race([
+      await this.withTimeout(
         this.queue.add(SEND_EMAIL_JOB, options, EMAIL_JOB_OPTIONS),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(
-            () => reject(new Error(`timed out after ${ENQUEUE_TIMEOUT_MS}ms`)),
-            ENQUEUE_TIMEOUT_MS
-          );
-        }),
-      ]);
+        ENQUEUE_TIMEOUT_MS
+      );
       return true;
     } catch (error) {
       this.logger.warn(
@@ -47,6 +48,40 @@ export class EmailQueue {
         }`
       );
       return false;
+    }
+  }
+
+  /**
+   * Jobs per state, read over the queue's own Redis connection. Used by the
+   * health check, which wants to know both that the connection works and how
+   * big the backlog is. Rejects if Redis doesn't answer within `timeoutMs`.
+   */
+  async counts(timeoutMs: number): Promise<EmailQueueCounts> {
+    const counts = await this.withTimeout(
+      this.queue.getJobCounts("waiting", "active", "delayed", "failed"),
+      timeoutMs
+    );
+    return {
+      waiting: counts.waiting ?? 0,
+      active: counts.active ?? 0,
+      delayed: counts.delayed ?? 0,
+      failed: counts.failed ?? 0,
+    };
+  }
+
+  /** Rejects if `work` hasn't settled in time, so a Redis outage can't hang the caller. */
+  private async withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        work,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error(`timed out after ${ms}ms`)),
+            ms
+          );
+        }),
+      ]);
     } finally {
       clearTimeout(timer);
     }

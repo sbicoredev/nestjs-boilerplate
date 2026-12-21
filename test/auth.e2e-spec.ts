@@ -284,7 +284,10 @@ describe("Auth (e2e)", () => {
     it("does not accept a password-reset token", async () => {
       const user = await registerAndLogin(app);
       await post("/api/auth/forgot-password", { email: user.email });
-      const resetToken = emails.tokenFor(user.email, "reset-password");
+      const resetToken = await emails.waitForToken(
+        user.email,
+        "reset-password"
+      );
 
       await post("/api/auth/verify-email", { token: resetToken }).expect(400);
       // ... and it was not consumed by the failed attempt
@@ -463,15 +466,15 @@ describe("Auth (e2e)", () => {
         202
       );
 
-      const message = emails.latest(user.email, "reset-password");
-      expect(message?.context.actionUrl).toMatch(RESET_URL);
-      expect(message?.context.expiresIn).toBe("1 hour");
+      const message = await emails.waitFor(user.email, "reset-password");
+      expect(message.context.actionUrl).toMatch(RESET_URL);
+      expect(message.context.expiresIn).toBe("1 hour");
     });
 
     it("resets the password, signs out old sessions, and burns the token", async () => {
       const user = await registerAndLogin(app);
       await post("/api/auth/forgot-password", { email: user.email });
-      const token = emails.tokenFor(user.email, "reset-password");
+      const token = await emails.waitForToken(user.email, "reset-password");
 
       await post("/api/auth/reset-password", {
         token,
@@ -496,7 +499,7 @@ describe("Auth (e2e)", () => {
     it("validates the new password before spending the token", async () => {
       const user = await registerAndLogin(app);
       await post("/api/auth/forgot-password", { email: user.email });
-      const token = emails.tokenFor(user.email, "reset-password");
+      const token = await emails.waitForToken(user.email, "reset-password");
 
       await post("/api/auth/reset-password", {
         token,
@@ -512,9 +515,9 @@ describe("Auth (e2e)", () => {
     it("only the newest reset link works", async () => {
       const user = await registerAndLogin(app);
       await post("/api/auth/forgot-password", { email: user.email });
-      const older = emails.tokenFor(user.email, "reset-password");
+      const older = await emails.waitForToken(user.email, "reset-password");
       await post("/api/auth/forgot-password", { email: user.email });
-      const newer = emails.tokenFor(user.email, "reset-password");
+      const newer = await emails.waitForToken(user.email, "reset-password", 2);
 
       await post("/api/auth/reset-password", {
         token: older,

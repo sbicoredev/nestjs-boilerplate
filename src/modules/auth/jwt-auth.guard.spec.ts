@@ -88,8 +88,14 @@ describe("JwtAuthGuard", () => {
     );
   });
 
-  it("ignores non-HTTP contexts", async () => {
-    const { guard, context } = setup("closed", {}, "rpc");
-    await expect(guard.canActivate(context)).resolves.toBe(true);
+  it.each(["rpc", "ws"])("denies %s contexts", async (type) => {
+    const { guard, context, tokenService } = setup("closed", {}, type);
+    await expect(guard.canActivate(context)).resolves.toBe(false);
+    expect(tokenService.verifyAccessToken).not.toHaveBeenCalled();
+  });
+
+  it("denies non-HTTP contexts even on a @Public() handler", async () => {
+    const { guard, context } = setup("open", {}, "rpc");
+    await expect(guard.canActivate(context)).resolves.toBe(false);
   });
 });

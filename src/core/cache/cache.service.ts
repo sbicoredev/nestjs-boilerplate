@@ -1,14 +1,12 @@
-import util from "node:util";
-
 import { CACHE_MANAGER } from "@nestjs/cache-manager";
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import { ConfigService } from "@nestjs/config";
+import type { ConfigType } from "@nestjs/config";
 import type { Cache } from "cache-manager";
 
-import type { Configurations } from "~/common/types.js";
+import { appConfig } from "~/configs/app.config.js";
 
-import type { CacheParam } from "./cache.type.js";
-import { CacheKey } from "./constants.js";
+import type { CacheKey } from "./constants.js";
+import type { Cached, Serialized } from "./serialized.type.js";
 
 /**
  * Service-layer cache (in-memory LRU + Redis).
@@ -26,13 +24,14 @@ export class CacheService {
 
   constructor(
     @Inject(CACHE_MANAGER) private readonly cacheManager: Cache,
-    private readonly configService: ConfigService<Configurations>
+    @Inject(appConfig.KEY)
+    private readonly appConfigs: ConfigType<typeof appConfig>
   ) {}
 
-  async get<T>(keyParams: CacheParam): Promise<T | undefined> {
-    const key = this.buildCacheKey(keyParams);
+  async get<T>(cacheKey: CacheKey): Promise<Serialized<T> | undefined> {
+    const key = this.withPrefix(cacheKey);
     try {
-      return (await this.cacheManager.get<T>(key)) ?? undefined;
+      return (await this.cacheManager.get<Serialized<T>>(key)) ?? undefined;
     } catch (error) {
       this.warn("get", key, error);
       return undefined;
@@ -40,14 +39,14 @@ export class CacheService {
   }
 
   async set(
-    keyParams: CacheParam,
+    cacheKey: CacheKey,
     value: unknown,
     options?: {
       /** In milliseconds */
       ttl?: number;
     }
   ): Promise<{ key: string }> {
-    const key = this.buildCacheKey(keyParams);
+    const key = this.withPrefix(cacheKey);
     try {
       await this.cacheManager.set(key, value, options?.ttl);
     } catch (error) {
@@ -56,8 +55,8 @@ export class CacheService {
     return { key };
   }
 
-  async del(keyParams: CacheParam): Promise<{ key: string }> {
-    const key = this.buildCacheKey(keyParams);
+  async del(cacheKey: CacheKey): Promise<{ key: string }> {
+    const key = this.withPrefix(cacheKey);
     try {
       await this.cacheManager.del(key);
     } catch (error) {
@@ -72,16 +71,18 @@ export class CacheService {
    * Returns the cached value, or runs `loadValue` and caches its result.
    * If the cache itself fails, falls back to `loadValue` (exactly once);
    * an error thrown by `loadValue` is always propagated.
+   *
+   * Cached values are JSON, so a hit has `Date`s as strings; see `Cached`.
    */
   async wrap<T>(
-    keyParams: CacheParam,
+    cacheKey: CacheKey,
     loadValue: () => Promise<T> | T,
     options?: {
       /** In milliseconds */
       ttl?: number;
     }
-  ): Promise<T> {
-    const key = this.buildCacheKey(keyParams);
+  ): Promise<Cached<T>> {
+    const key = this.withPrefix(cacheKey);
     let loaded: { value: T } | undefined;
     let loaderError: { error: unknown } | undefined;
 
@@ -109,42 +110,9 @@ export class CacheService {
     }
   }
 
-  /**
-   * Return remaining TTL of a key.
-   * By default, returns null for non-existent or non-expiring keys.
-   *
-   * Raw TTL values (if disableResponseFilter is true):
-   * -1: Key exists but has no expiry.
-   * -2: Key does not exist.
-   */
-  async getTtl(
-    keyParams: CacheParam,
-    options?: { disableResponseFilter?: boolean }
-  ): Promise<number | null> {
-    const key = this.buildCacheKey(keyParams);
-    let ttl: number | undefined | null;
-    try {
-      ttl = await this.cacheManager.ttl(key);
-    } catch (error) {
-      this.warn("ttl", key, error);
-      return null;
-    }
-    if (!options?.disableResponseFilter && [-1, -2].includes(ttl || -2)) {
-      return null;
-    }
-    return ttl ?? null;
-  }
-
-  /**
-   * Helper to construct cache key with prefix and arguments.
-   */
-  private buildCacheKey(keyParams: CacheParam): string {
-    const prefix = this.configService.get("app.prefix", { infer: true });
-    const cacheKey = util.format(
-      `${prefix}:${CacheKey[keyParams.key]}`,
-      ...(keyParams.args ?? [])
-    );
-    return cacheKey;
+  /** Namespaces the key with the app prefix, so apps can share a Redis. */
+  private withPrefix(cacheKey: CacheKey): string {
+    return `${this.appConfigs.prefix}:${cacheKey}`;
   }
 
   private warn(operation: string, key: string, error: unknown): void {

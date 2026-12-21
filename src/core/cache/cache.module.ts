@@ -3,8 +3,9 @@ import { CacheModule as NestCacheModule } from "@nestjs/cache-manager";
 import { Global, Module } from "@nestjs/common";
 import { CacheableMemory } from "cacheable";
 
-import type { Configurations } from "~/common/types.js";
+import { redisUrlForDb } from "~/common/utils/redis-url.js";
 import { cacheConfig } from "~/configs/cache.config.js";
+import type { Configurations } from "~/configs/configurations.js";
 import { redisConfig } from "~/configs/redis.config.js";
 
 import { CacheService } from "./cache.service.js";
@@ -42,7 +43,7 @@ import { CacheService } from "./cache.service.js";
           }),
           createKeyv(
             {
-              url: `${redisConfigs.url}/${cacheConfigs.cacheDB}`,
+              url: redisUrlForDb(redisConfigs.url, cacheConfigs.cacheDB),
               // Fail fast while Redis is unreachable rather than queueing
               // commands; CacheService is fail-open and treats it as a miss.
               disableOfflineQueue: true,

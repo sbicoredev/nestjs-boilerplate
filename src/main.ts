@@ -2,14 +2,14 @@
 import { startTelemetry } from "~/core/observability/opentelemetry.js";
 
 import { Logger } from "@nestjs/common";
+import type { ConfigType } from "@nestjs/config";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { Logger as PinoLogger } from "nestjs-pino";
-import { ConfigService } from "@nestjs/config";
 
 import { AppModule } from "./app.module.js";
 import { configureApp } from "./app.setup.js";
-import type { Configurations } from "./common/types.js";
+import { appConfig } from "./configs/app.config.js";
 
 async function bootstrap() {
   // Start the OTel SDK before the app is created. opentelemetry.ts was
@@ -23,9 +23,7 @@ async function bootstrap() {
 
   const { docsPath } = configureApp(app);
 
-  const { port } = app
-    .get(ConfigService<Configurations, true>)
-    .get("app", { infer: true });
+  const { port } = app.get<ConfigType<typeof appConfig>>(appConfig.KEY);
   await app.listen(port);
 
   return { app, docsPath };

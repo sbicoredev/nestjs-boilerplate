@@ -15,7 +15,7 @@ export class ListTodosQueryDto extends PaginationQueryDto {
   @ApiPropertyOptional({ enum: TODO_SORT_FIELDS, default: "createdAt" })
   @IsIn(TODO_SORT_FIELDS)
   @IsOptional()
-  override sort: (typeof TODO_SORT_FIELDS)[number] = "createdAt";
+  sort: (typeof TODO_SORT_FIELDS)[number] = "createdAt";
 
   @ApiPropertyOptional({ description: "Only todos that are (not) completed." })
   @IsBoolean()

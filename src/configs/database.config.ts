@@ -20,8 +20,6 @@ export class DatabaseConfig {
   @IsNotEmpty()
   url: string;
 
-  type: "postgres" | "mysql" = "postgres";
-
   /** In seconds */
   @Expose({ name: "DB_CONNECT_TIMEOUT" })
   @Max(100)

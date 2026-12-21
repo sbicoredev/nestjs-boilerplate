@@ -67,7 +67,10 @@ describe("UsersService", () => {
       service.create({ email: "a@b.c", name: "A", passwordHash: "h" })
     ).rejects.toMatchObject({
       constructor: ConflictException,
-      response: { code: "auth.email_taken" },
+      response: {
+        code: "auth.email_taken",
+        message: "An account with this email address already exists",
+      },
     });
   });
 
@@ -129,7 +132,7 @@ describe("UsersService", () => {
     const result = await service.findAll(query);
 
     expect(repo.findAndCount).toHaveBeenCalledWith({
-      order: { email: "asc" },
+      order: { email: "asc", id: "asc" },
       skip: 5,
       take: 5,
     });

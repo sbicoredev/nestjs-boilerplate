@@ -287,6 +287,16 @@ describe("TodoController (e2e)", () => {
   });
 
   describe("detail cache", () => {
+    it("returns the same body on a cache miss and on a cache hit, dates included", async () => {
+      const created = await createTodo(alice, "Same either way");
+
+      const miss = await asAlice().get(`/api/todos/${created.id}`).expect(200);
+      const hit = await asAlice().get(`/api/todos/${created.id}`).expect(200);
+
+      expect(hit.body).toEqual(miss.body);
+      expect(miss.body.createdAt).toBe(created.createdAt);
+    });
+
     it("serves the detail from cache until a write through the API invalidates it", async () => {
       const created = await createTodo(alice, "Cached title");
       const db = app.get(DataSource);
@@ -431,10 +441,41 @@ describe("TodoController (e2e)", () => {
       expect(open.body.meta.total).toBe(2);
     });
 
+    it("reads 1/0 as true/false in the isCompleted filter", async () => {
+      const done = await asCarol().get("/api/todos?isCompleted=1").expect(200);
+      const open = await asCarol().get("/api/todos?isCompleted=0").expect(200);
+
+      expect(done.body.meta.total).toBe(1);
+      expect(open.body.meta.total).toBe(2);
+    });
+
+    it("pages without repeating or skipping rows that tie on the sort column", async () => {
+      const dave = await registerAndLogin(app, { name: "Dave" });
+      await sequentially(5, (index) => createTodo(dave, `task ${index}`));
+
+      // every todo is incomplete, so `isCompleted` ties across all five rows
+      const pages = await sequentially(3, async (index) => {
+        const res = await authed(app, dave.accessToken)
+          .get(
+            `/api/todos?sort=isCompleted&order=asc&limit=2&page=${index + 1}`
+          )
+          .expect(200);
+        return res.body.data.map((t: { id: string }) => t.id) as string[];
+      });
+      const seen = pages.flat();
+
+      expect(seen).toHaveLength(5);
+      expect(new Set(seen).size).toBe(5);
+      expect(seen).toEqual([...seen].sort());
+    });
+
     it.each([
       ["limit above the maximum", "limit=101"],
       ["limit below 1", "limit=0"],
       ["page below 1", "page=0"],
+      ["page above the maximum", "page=10001"],
+      ["a page number too large for the database offset", "page=1e21"],
+      ["an unrecognised isCompleted value", "isCompleted=flase"],
       ["a non-numeric page", "page=abc"],
       ["a sort field that is not allowed", "sort=ownerId"],
       ["a bad sort order", "order=sideways"],

@@ -14,16 +14,8 @@ describe("QueueConfig", () => {
     expect(config).toMatchObject({
       db: 2,
       prefix: "bull",
-      workerEnabled: true,
       concurrency: 5,
     });
-  });
-
-  it("parses QUEUE_WORKER_ENABLED=false", () => {
-    expect(
-      validatedConfig({ QUEUE_WORKER_ENABLED: "false" }, QueueConfig)
-        .workerEnabled
-    ).toBe(false);
   });
 
   it("rejects out-of-range values", () => {

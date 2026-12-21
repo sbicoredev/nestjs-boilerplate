@@ -1,6 +1,7 @@
 import { DataSource } from "typeorm";
 
 import { loadEnv } from "~/common/utils/load-env.js";
+import { readBooleanEnv } from "~/common/utils/parse-boolean.js";
 
 /**
  * Standalone DataSource used ONLY by the TypeORM migration CLI
@@ -32,9 +33,12 @@ loadEnv();
 const isTest = process.env.NODE_ENV === "test";
 const root = `${import.meta.dirname}/../..`; // src/ or dist/
 
-const enableSSL = process.env.DB_ENABLE_SSL !== "false";
-const sslRejectUnauthorized =
-  process.env.DB_SSL_REJECT_UNAUTHORIZED !== "false";
+const enableSSL = readBooleanEnv(process.env, "DB_ENABLE_SSL", true);
+const sslRejectUnauthorized = readBooleanEnv(
+  process.env,
+  "DB_SSL_REJECT_UNAUTHORIZED",
+  true
+);
 
 export default new DataSource({
   type: "postgres",

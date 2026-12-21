@@ -1,12 +1,13 @@
 import "reflect-metadata";
 
-import { Expose } from "class-transformer";
+import { Expose, Type } from "class-transformer";
 import {
   IsIn,
   IsNotEmpty,
   IsNumber,
   IsOptional,
   IsString,
+  ValidateNested,
 } from "class-validator";
 import { describe, expect, it } from "vitest";
 
@@ -15,6 +16,20 @@ import { validatedConfig } from "./validate-config.js";
 const CONFIG_VALIDATION_FAILED = /Configuration validation failed/u;
 const URL_PROPERTY_MENTIONED = /url/u;
 const CUSTOM_PREFIX_MENTIONED = /Custom prefix/u;
+const NESTED_PATH = /Property: pool\.size/u;
+
+class SamplePool {
+  @Expose()
+  @IsNumber()
+  size: number;
+}
+
+class NestedConfig {
+  @Expose({ name: "SAMPLE_POOL" })
+  @ValidateNested()
+  @Type(() => SamplePool)
+  pool: SamplePool;
+}
 
 class SampleConfig {
   @Expose({ name: "SAMPLE_URL" })
@@ -107,5 +122,11 @@ describe("validatedConfig", () => {
     ) as SampleConfig & { UNRELATED_VAR?: string };
 
     expect(result.UNRELATED_VAR).toBeUndefined();
+  });
+
+  it("names the full dotted path of a nested property in the error", () => {
+    expect(() =>
+      validatedConfig({ SAMPLE_POOL: { size: "many" } }, NestedConfig)
+    ).toThrow(NESTED_PATH);
   });
 });

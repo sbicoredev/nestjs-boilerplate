@@ -226,6 +226,7 @@ describe("AuthService", () => {
   describe("forgotPassword", () => {
     it("queues a reset email for a known address", async () => {
       await service.forgotPassword("ada@example.com");
+      await vi.waitFor(() => expect(emailQueue.enqueue).toHaveBeenCalled());
       expect(oneTimeTokens.issue).toHaveBeenCalledWith(
         "u1",
         "password_reset",
@@ -240,6 +241,23 @@ describe("AuthService", () => {
           }),
         })
       );
+    });
+
+    it("returns without waiting for the token or the queue, so timing doesn't reveal the account", async () => {
+      oneTimeTokens.issue.mockReturnValue(new Promise(() => undefined));
+      await expect(
+        service.forgotPassword("ada@example.com")
+      ).resolves.toBeUndefined();
+      expect(emailQueue.enqueue).not.toHaveBeenCalled();
+    });
+
+    it("does not reject when issuing the token fails", async () => {
+      oneTimeTokens.issue.mockRejectedValue(new Error("db down"));
+      await expect(
+        service.forgotPassword("ada@example.com")
+      ).resolves.toBeUndefined();
+      await vi.waitFor(() => expect(oneTimeTokens.issue).toHaveBeenCalled());
+      expect(emailQueue.enqueue).not.toHaveBeenCalled();
     });
 
     it("silently does nothing for an unknown address (no account enumeration)", async () => {

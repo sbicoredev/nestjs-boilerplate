@@ -1,12 +1,12 @@
 import "reflect-metadata";
 
 import type { ExecutionContext } from "@nestjs/common";
-import type { ConfigService } from "@nestjs/config";
+import type { ConfigType } from "@nestjs/config";
 import { Reflector } from "@nestjs/core";
 import { describe, expect, it } from "vitest";
 
 import { HttpCache } from "~/common/decorators/http-cache.decorator.js";
-import type { Configurations } from "~/common/types.js";
+import type { appConfig } from "~/configs/app.config.js";
 
 import { HttpCacheInterceptor } from "./http-cache.interceptor.js";
 
@@ -35,13 +35,13 @@ class MixedController {
 }
 
 function build() {
-  const configService = {
-    get: () => "nestjs-app",
-  } as unknown as ConfigService<Configurations>;
+  const appConfigs = {
+    prefix: "nestjs-app",
+  } as ConfigType<typeof appConfig>;
   const interceptor = new HttpCacheInterceptor(
     {} as never,
     new Reflector(),
-    configService
+    appConfigs
   );
   return (
     controller: new () => object,

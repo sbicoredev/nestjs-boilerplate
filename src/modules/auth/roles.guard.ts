@@ -17,15 +17,17 @@ import { authErrors } from "./auth-errors.js";
 /**
  * Global guard enforcing @Roles(). Must run after JwtAuthGuard (it is
  * registered after it in AuthModule) because it reads `request.user`.
- * Routes without @Roles() only require authentication.
+ * Routes without @Roles() only require authentication. Non-HTTP contexts
+ * are denied, matching JwtAuthGuard.
  */
 @Injectable()
 export class RolesGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
 
   canActivate(context: ExecutionContext): boolean {
+    // Roles are read from `request.user`, which only the HTTP guard sets.
     if (context.getType() !== "http") {
-      return true;
+      return false;
     }
     const required = this.reflector.getAllAndOverride<
       UserRoleName[] | undefined

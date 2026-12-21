@@ -12,6 +12,8 @@ import {
 import { HttpAdapterHost } from "@nestjs/core";
 import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
+import { ValidationException } from "~/common/error/validation.exception.js";
+
 import { HttpContext } from "../http-context/http-context.js";
 import { GlobalExceptionFilter } from "./global-exception.filter.js";
 
@@ -124,7 +126,7 @@ describe("GlobalExceptionFilter", () => {
     );
   });
 
-  it("maps UnprocessableEntityException to VALIDATION_ERROR with per-field errors flattened onto the body", () => {
+  it("maps ValidationException to VALIDATION_ERROR with per-field errors flattened onto the body", () => {
     const validationErrors = [
       {
         property: "title",
@@ -132,7 +134,7 @@ describe("GlobalExceptionFilter", () => {
       },
     ];
 
-    filter.catch(new UnprocessableEntityException(validationErrors), host);
+    filter.catch(new ValidationException(validationErrors), host);
 
     const [, body, status] = httpAdapter.reply.mock.calls[0] ?? [];
     expect(status).toBe(422);
@@ -147,6 +149,40 @@ describe("GlobalExceptionFilter", () => {
     expect(body.errors).toEqual({
       title: ["title should not be empty"],
     });
+  });
+
+  it("treats a hand-thrown UnprocessableEntityException as an ordinary 422, not a validation failure", () => {
+    filter.catch(new UnprocessableEntityException("Cannot process this"), host);
+
+    const [, body, status] = httpAdapter.reply.mock.calls[0] ?? [];
+    expect(status).toBe(422);
+    expect(body).toEqual(
+      expect.objectContaining({
+        title: "Unprocessable Entity",
+        code: "HTTP_ERROR",
+        detail: "Cannot process this",
+      })
+    );
+    expect(body).not.toHaveProperty("errors");
+  });
+
+  it("keeps its own message for a ServiceUnavailableException that isn't a health check", () => {
+    filter.catch(
+      new ServiceUnavailableException("Payments provider is down"),
+      host
+    );
+
+    const [, body, status] = httpAdapter.reply.mock.calls[0] ?? [];
+    expect(status).toBe(503);
+    expect(body).toEqual(
+      expect.objectContaining({
+        code: "HTTP_ERROR",
+        detail: "Payments provider is down",
+      })
+    );
+    expect(body).not.toHaveProperty("checks");
+    // an ordinary 5xx is logged with its stack, not as a failed health check
+    expect(logger.error.mock.calls[0]?.[0]).toContain("failed with 503");
   });
 
   it("maps ServiceUnavailableException to INTERNAL_ERROR and surfaces the per-indicator breakdown, and logs it", () => {

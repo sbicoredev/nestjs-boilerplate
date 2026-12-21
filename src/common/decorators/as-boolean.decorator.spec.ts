@@ -4,6 +4,7 @@
 import "reflect-metadata";
 
 import { plainToInstance } from "class-transformer";
+import { IsBoolean, IsOptional, validateSync } from "class-validator";
 import { describe, expect, it } from "vitest";
 
 import { AsBoolean } from "./as-boolean.decorator.js";
@@ -13,9 +14,20 @@ class SampleDto {
   flag: boolean;
 }
 
-function transform(value: unknown): boolean | undefined {
+class ValidatedDto {
+  @IsBoolean()
+  @AsBoolean()
+  @IsOptional()
+  flag?: boolean;
+}
+
+function transform(value: unknown): unknown {
   const instance = plainToInstance(SampleDto, { flag: value });
   return instance.flag;
+}
+
+function errorsFor(value: unknown) {
+  return validateSync(plainToInstance(ValidatedDto, { flag: value }));
 }
 
 describe("AsBoolean", () => {
@@ -31,9 +43,22 @@ describe("AsBoolean", () => {
     expect(transform("false")).toBe(false);
   });
 
-  it("transforms any other non-matching string to false", () => {
-    expect(transform("yes")).toBe(false);
-    expect(transform("1")).toBe(false);
+  it.each(["1", "yes", "on", " On "])('reads "%s" as true', (text) => {
+    expect(transform(text)).toBe(true);
+  });
+
+  it.each(["0", "no", "off", "FALSE"])('reads "%s" as false', (text) => {
+    expect(transform(text)).toBe(false);
+  });
+
+  it("leaves unrecognised text untouched instead of reading it as false", () => {
+    expect(transform("flase")).toBe("flase");
+    expect(transform("maybe")).toBe("maybe");
+  });
+
+  it("treats an empty or blank string as unset", () => {
+    expect(transform("")).toBeUndefined();
+    expect(transform("   ")).toBeUndefined();
   });
 
   it("coerces an actual boolean true to true (the paired @Type(() => String) stringifies it first)", () => {
@@ -44,8 +69,9 @@ describe("AsBoolean", () => {
     expect(transform(false)).toBe(false);
   });
 
-  it("coerces a non-boolean, non-string value (e.g. a number) to false", () => {
-    expect(transform(1)).toBe(false);
+  it("reads the numbers 1 and 0 like their text forms", () => {
+    expect(transform(1)).toBe(true);
+    expect(transform(0)).toBe(false);
   });
 
   it("returns undefined for null", () => {
@@ -54,5 +80,12 @@ describe("AsBoolean", () => {
 
   it("returns undefined when the property is missing or explicitly undefined", () => {
     expect(transform(undefined)).toBeUndefined();
+  });
+
+  it("makes @IsBoolean() reject unrecognised text", () => {
+    expect(errorsFor("flase")).toHaveLength(1);
+    expect(errorsFor("true")).toHaveLength(0);
+    expect(errorsFor("off")).toHaveLength(0);
+    expect(errorsFor(undefined)).toHaveLength(0);
   });
 });

@@ -59,4 +59,51 @@ describe("EmailQueue", () => {
 
     await expect(result).resolves.toBe(false);
   });
+
+  describe("counts", () => {
+    it("reads the waiting, active, delayed and failed job counts", async () => {
+      const getJobCounts = vi
+        .fn()
+        .mockResolvedValue({ waiting: 4, active: 1, delayed: 2, failed: 9 });
+      const queue = new EmailQueue({ getJobCounts } as never);
+
+      await expect(queue.counts(5000)).resolves.toEqual({
+        waiting: 4,
+        active: 1,
+        delayed: 2,
+        failed: 9,
+      });
+      expect(getJobCounts).toHaveBeenCalledWith(
+        "waiting",
+        "active",
+        "delayed",
+        "failed"
+      );
+    });
+
+    it("treats a state BullMQ leaves out as zero", async () => {
+      const queue = new EmailQueue({
+        getJobCounts: vi.fn().mockResolvedValue({ waiting: 2 }),
+      } as never);
+
+      await expect(queue.counts(5000)).resolves.toEqual({
+        waiting: 2,
+        active: 0,
+        delayed: 0,
+        failed: 0,
+      });
+    });
+
+    it("rejects, rather than hanging, when Redis never answers", async () => {
+      const queue = new EmailQueue({
+        getJobCounts: vi.fn().mockReturnValue(new Promise(() => undefined)),
+      } as never);
+
+      const result = expect(queue.counts(1500)).rejects.toThrow(
+        "timed out after 1500ms"
+      );
+      await vi.advanceTimersByTimeAsync(1500);
+      await result;
+    });
+  });
 });

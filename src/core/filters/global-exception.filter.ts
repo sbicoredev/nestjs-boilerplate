@@ -8,12 +8,12 @@ import {
   HttpStatus,
   Logger,
   ServiceUnavailableException,
-  UnprocessableEntityException,
 } from "@nestjs/common";
 import { HttpAdapterHost } from "@nestjs/core";
 import { trace } from "@opentelemetry/api";
 
 import type { ProblemDetails } from "~/common/error/problem-details.js";
+import { ValidationException } from "~/common/error/validation.exception.js";
 import type { NestRequest, NestResponse } from "~/common/types.js";
 import { formatValidationErrors } from "~/common/utils/format-validation-errors.js";
 import { snakeToTitleCase } from "~/common/utils/string-helper.js";
@@ -86,7 +86,8 @@ export class GlobalExceptionFilter implements ExceptionFilter {
    * Every 5xx is a bug or an outage, and the response deliberately hides
    * the cause from the client — so the cause must reach the logs, with the
    * stack and the request id needed to find the matching request.
-   * (Failed health checks log their own, more specific, message.)
+   * A failed health check is logged with its per-indicator breakdown instead
+   * of a stack, since the failing dependency is what matters.
    */
   private logServerError(
     exception: unknown,
@@ -94,10 +95,15 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     req: NestRequest,
     requestUrl: string
   ): void {
-    if (
-      exception instanceof ServiceUnavailableException &&
-      this.asTerminusResult(exception.getResponse())
-    ) {
+    const healthResult =
+      exception instanceof ServiceUnavailableException
+        ? this.asTerminusResult(exception.getResponse())
+        : undefined;
+    if (healthResult) {
+      this.logger.error(
+        `Health check failed: ${Object.keys(healthResult.error ?? {}).join(", ") || "unknown indicator"}`,
+        healthResult.details
+      );
       return;
     }
     // Put the failure on the trace too (message, type, stack as an event).
@@ -119,8 +125,16 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     exception: unknown,
     requestPath: string
   ): ProblemDetails {
+    if (exception instanceof ValidationException) {
+      return this.fromValidationException(exception, requestPath);
+    }
     if (exception instanceof ServiceUnavailableException) {
-      return this.fromServiceUnavailableException(exception, requestPath);
+      // Only a Terminus health-check result is a readiness failure. Any other
+      // 503 is an ordinary HttpException and keeps its own message.
+      const healthResult = this.asTerminusResult(exception.getResponse());
+      if (healthResult) {
+        return this.fromHealthCheckFailure(healthResult, requestPath);
+      }
     }
     if (exception instanceof HttpException) {
       return this.fromHttpException(exception, requestPath);
@@ -142,10 +156,9 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     let code = "HTTP_ERROR";
 
     if (typeof response === "object") {
-      const err = response as Record<string, unknown>;
-      if (typeof err.code === "string") {
-        // biome-ignore lint/style/useDestructuring: explain
-        code = err.code;
+      const { code: domainCode } = response as { code?: unknown };
+      if (typeof domainCode === "string") {
+        code = domainCode;
         type = this.toProblemTypeUrn(code);
         title = code.includes(".")
           ? snakeToTitleCase(code.split(".")[1] ?? title)
@@ -153,37 +166,30 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       }
     }
 
-    if (exception instanceof UnprocessableEntityException) {
-      const errors = (response as Record<string, unknown>).message as [];
-      return {
-        type,
-        title: "Validation Failed",
-        status,
-        detail: "One or more fields failed validation.",
-        instance,
-        code: "VALIDATION_ERROR",
-        extensions: {
-          errors: formatValidationErrors(errors),
-        },
-      };
-    }
-
     return { type, title, status, detail: message, instance, code };
   }
 
-  private fromServiceUnavailableException(
-    exception: ServiceUnavailableException,
+  private fromValidationException(
+    exception: ValidationException,
     instance: string
   ): ProblemDetails {
-    const healthResult = this.asTerminusResult(exception.getResponse());
+    return {
+      type: "about:blank",
+      title: "Validation Failed",
+      status: exception.getStatus(),
+      detail: "One or more fields failed validation.",
+      instance,
+      code: "VALIDATION_ERROR",
+      extensions: {
+        errors: formatValidationErrors(exception.errors),
+      },
+    };
+  }
 
-    if (healthResult) {
-      this.logger.error(
-        `Health check failed: ${Object.keys(healthResult.error ?? {}).join(", ") || "unknown indicator"}`,
-        healthResult.details
-      );
-    }
-
+  private fromHealthCheckFailure(
+    healthResult: TerminusHealthCheckResult,
+    instance: string
+  ): ProblemDetails {
     return {
       type: "about:blank",
       title: "Service Unavailable",
@@ -193,7 +199,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       instance,
       code: "INTERNAL_ERROR",
       extensions: {
-        checks: healthResult?.details,
+        checks: healthResult.details,
       },
     };
   }

@@ -35,22 +35,26 @@ Reads check L1, then L2. Both use `CACHE_TTL` (seconds) as the default TTL. The 
 ```ts
 constructor(private readonly cache: CacheService) {}
 
-await this.cache.get<Todo>({ key: "todoDetail", args: [ownerId, id] });
-await this.cache.set({ key: "todoDetail", args: [ownerId, id] }, todo);
-await this.cache.del({ key: "todoDetail", args: [ownerId, id] });
-await this.cache.wrap({ key: "todoDetail", args: [ownerId, id] }, () => load());
-await this.cache.getTtl({ key: "todoDetail", args: [ownerId, id] });
+await this.cache.get<Todo>(CacheKeys.todoDetail(ownerId, id));
+await this.cache.set(CacheKeys.todoDetail(ownerId, id), todo);
+await this.cache.del(CacheKeys.todoDetail(ownerId, id));
+await this.cache.wrap(CacheKeys.todoDetail(ownerId, id), () => load());
 ```
 
-Keys are declared once in `src/core/cache/constants.ts` and prefixed with `APP_PREFIX`, so apps that share a Redis don't collide:
+Keys are declared once in `src/core/cache/constants.ts` and prefixed with `APP_PREFIX`, so apps that share a Redis don't collide. Each key is a function of the ids that identify the entry, and `CacheService` only accepts what those functions return, so a wrong argument is a compile error and keys can't be assembled from loose strings:
 
 ```ts
-export const CacheKey = {
-  todoDetail: "todo:%s:%s", // owner id, todo id
+export const CacheKeys = {
+  todoDetail: (ownerId: string, todoId: string) =>
+    key(`todo:${ownerId}:${todoId}`),
 };
 ```
 
-To add a key, add an entry with `%s` placeholders and refer to it by its object key. Any key for user-scoped data must include the owner or tenant id.
+To add a key, add a function to `CacheKeys`. Any key for user-scoped data must include the owner or tenant id.
+
+### What comes back is JSON
+
+Both tiers store JSON, so a cache hit, in memory too, returns `Date`s as ISO strings. `wrap()` returns the loader's own value on a miss and the serialized form afterwards, and its type, `Cached<T>`, says so. The compiler therefore stops you calling `todo.createdAt.getTime()` on a cached read. Convert dates when you need them as dates, as `TodoResponseDto.from` does. `test/cache.e2e-spec.ts` pins this behaviour.
 
 When Redis is unavailable:
 

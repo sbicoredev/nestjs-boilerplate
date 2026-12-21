@@ -1,12 +1,14 @@
 import "reflect-metadata";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { validatedConfig } from "~/common/utils/validate-config.js";
 
-import { EmailConfig } from "./email.config.js";
+import { EmailConfig, emailConfig } from "./email.config.js";
 
 const CONFIG_VALIDATION_FAILED = /Configuration validation failed/u;
+const SMTP_URL_REQUIRED = /SMTP_URL is required/u;
+const EMAIL_ENV_KEY = /^(NODE_ENV|EMAIL_|SMTP_|SENDGRID_)/u;
 
 describe("EmailConfig", () => {
   const baseEnv = {
@@ -20,6 +22,7 @@ describe("EmailConfig", () => {
     expect(config.provider).toBe("smtp");
     expect(config.smtpUrl).toBe("smtp://localhost:1025");
     expect(config.connectTimeout).toBe(10);
+    expect(config.socketTimeout).toBe(30);
     expect(config.sendgridApiKey).toBeUndefined();
   });
 
@@ -93,8 +96,64 @@ describe("EmailConfig", () => {
     ).toThrow(CONFIG_VALIDATION_FAILED);
   });
 
+  it("rejects SMTP_SOCKET_TIMEOUT outside 1..600 seconds", () => {
+    for (const value of ["0", "601"]) {
+      expect(() =>
+        validatedConfig({ ...baseEnv, SMTP_SOCKET_TIMEOUT: value }, EmailConfig)
+      ).toThrow(CONFIG_VALIDATION_FAILED);
+    }
+  });
+
   // EmailModule now does branch on `provider` (see
   // src/core/email/resolve-transport.ts + resolve-transport.spec.ts) —
   // this file only tests the config shape/validation, not transport
   // selection.
+});
+
+describe("emailConfig in strict environments", () => {
+  const original = { ...process.env };
+
+  beforeEach(() => {
+    for (const key of Object.keys(process.env)) {
+      if (EMAIL_ENV_KEY.test(key)) {
+        delete process.env[key];
+      }
+    }
+    process.env.EMAIL_FROM_ADDRESS = "noreply@example.com";
+    process.env.EMAIL_FROM_NAME = "Example App";
+  });
+
+  afterEach(() => {
+    process.env = { ...original };
+  });
+
+  it.each(["production", "staging"])(
+    "refuses the localhost SMTP_URL default in %s",
+    (env) => {
+      process.env.NODE_ENV = env;
+      expect(() => emailConfig()).toThrow(SMTP_URL_REQUIRED);
+    }
+  );
+
+  it("keeps the localhost default in development", () => {
+    process.env.NODE_ENV = "development";
+    expect((emailConfig() as EmailConfig).smtpUrl).toBe(
+      "smtp://localhost:1025"
+    );
+  });
+
+  it("accepts an explicit SMTP_URL in production", () => {
+    process.env.NODE_ENV = "production";
+    process.env.SMTP_URL = "smtps://user:pw@mail.example.com:465";
+    expect((emailConfig() as EmailConfig).smtpUrl).toBe(
+      "smtps://user:pw@mail.example.com:465"
+    );
+  });
+
+  it("does not require SMTP_URL when sending through SendGrid", () => {
+    process.env.NODE_ENV = "production";
+    process.env.EMAIL_PROVIDER = "sendgrid";
+    process.env.SENDGRID_API_KEY = "SG.abc";
+    expect(() => emailConfig()).not.toThrow();
+  });
 });

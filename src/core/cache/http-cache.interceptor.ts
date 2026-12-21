@@ -1,13 +1,13 @@
 import { CACHE_MANAGER, CacheInterceptor } from "@nestjs/cache-manager";
 import { ExecutionContext, Inject, Injectable } from "@nestjs/common";
-import { ConfigService } from "@nestjs/config";
+import type { ConfigType } from "@nestjs/config";
 import { Reflector } from "@nestjs/core";
 
 import {
   HTTP_CACHE_METADATA,
   type HttpCacheMetadata,
 } from "~/common/decorators/http-cache.decorator.js";
-import type { Configurations } from "~/common/types.js";
+import { appConfig } from "~/configs/app.config.js";
 
 type CacheableRequest = {
   method?: string;
@@ -34,7 +34,8 @@ export class HttpCacheInterceptor extends CacheInterceptor {
   constructor(
     @Inject(CACHE_MANAGER) cacheManager: unknown,
     @Inject(Reflector) reflector: Reflector,
-    private readonly configService: ConfigService<Configurations>
+    @Inject(appConfig.KEY)
+    private readonly appConfigs: ConfigType<typeof appConfig>
   ) {
     super(cacheManager, reflector);
   }
@@ -50,7 +51,7 @@ export class HttpCacheInterceptor extends CacheInterceptor {
       return;
     }
 
-    const prefix = this.configService.get("app.prefix", { infer: true });
+    const { prefix } = this.appConfigs;
     const url = request.originalUrl ?? request.url ?? "";
     const userId = request.user?.id ?? "anon";
     const vary = (metadata.varyHeaders ?? [])

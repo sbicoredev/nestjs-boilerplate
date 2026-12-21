@@ -1,21 +1,19 @@
 import { RequestMethod, VERSION_NEUTRAL, VersioningType } from "@nestjs/common";
-import { ConfigService } from "@nestjs/config";
+import type { ConfigType } from "@nestjs/config";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { setupGracefulShutdown } from "@tygra/nestjs-graceful-shutdown";
-import { useContainer } from "class-validator";
 import compression from "compression";
 import type { NextFunction, Request, Response } from "express";
 import helmet from "helmet";
 
-import { AppModule } from "./app.module.js";
 import { SWAGGER_PATH } from "./common/constants/config.js";
 import { ENV_MAP } from "./common/constants/mappings.js";
 import {
   API_HELMET_OPTIONS,
   DOCS_HELMET_OPTIONS,
 } from "./common/constants/security.js";
-import type { Configurations } from "./common/types.js";
 import { setupOpenApi } from "./common/utils/setup-openapi.js";
+import { appConfig } from "./configs/app.config.js";
 import { EXPOSED_OBSERVABILITY_HEADERS } from "./core/observability/observability.constants.js";
 
 export interface ConfiguredApp {
@@ -34,8 +32,7 @@ export interface ConfiguredApp {
  * HTTP surface as production. It does not listen; callers do.
  */
 export function configureApp(app: NestExpressApplication): ConfiguredApp {
-  const configService = app.get(ConfigService<Configurations, true>);
-  const appConfigs = configService.get("app", { infer: true });
+  const appConfigs = app.get<ConfigType<typeof appConfig>>(appConfig.KEY);
 
   // configure trusted proxies for deployments behind load balancers or reverse proxies.
   // this enables accurate client IP extraction from X-Forwarded-For headers,
@@ -87,16 +84,12 @@ export function configureApp(app: NestExpressApplication): ConfiguredApp {
   // Gzip/Brotli-negotiated response compression for JSON payloads.
   app.use(compression());
 
-  // ------------------------------
-  // - Pipes, Interceptors, Filters
-  // ------------------------------
-  useContainer(app.select(AppModule), { fallbackOnErrors: true });
-
   let docsPath: string | undefined;
   if (docsEnabled) {
     setupOpenApi(app, {
       path: SWAGGER_PATH,
       title: appConfigs.name,
+      version: appConfigs.version,
     });
     docsPath = SWAGGER_PATH;
   }

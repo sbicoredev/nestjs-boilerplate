@@ -5,6 +5,7 @@ import type { INestApplication } from "@nestjs/common";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { CacheService } from "../src/core/cache/cache.service.js";
+import { CacheKeys } from "../src/core/cache/constants.js";
 import { createTestApp } from "./utils/bootstrap-app.js";
 
 /**
@@ -30,10 +31,7 @@ describe("CacheService (e2e, real stores)", () => {
     await app.close();
   });
 
-  const keyFor = () => ({
-    key: "todoDetail" as const,
-    args: ["cache-e2e", randomUUID()],
-  });
+  const keyFor = () => CacheKeys.todoDetail("cache-e2e", randomUUID());
 
   it("wrap() runs the loader once and serves the second call from cache", async () => {
     const key = keyFor();
@@ -67,15 +65,25 @@ describe("CacheService (e2e, real stores)", () => {
     expect(loads).toBe(2);
   });
 
-  it("set()/get() round-trip and getTtl() reports a remaining TTL", async () => {
+  it("set()/get() round-trip", async () => {
     const key = keyFor();
 
     await cache.set(key, { hello: "world" }, { ttl: 60_000 });
 
     expect(await cache.get(key)).toEqual({ hello: "world" });
-    const ttl = await cache.getTtl(key);
-    expect(ttl).not.toBeNull();
-    expect(ttl as number).toBeGreaterThan(0);
+  });
+
+  it("hands dates back as ISO strings on a hit, because both tiers store JSON", async () => {
+    const key = keyFor();
+    const at = new Date("2026-01-02T03:04:05.000Z");
+
+    // a miss runs the loader and returns its own value, a real Date
+    const miss = await cache.wrap(key, () => ({ at }));
+    expect(miss).toEqual({ at });
+
+    // every later read is the serialized form
+    const hit = await cache.get<{ at: Date }>(key);
+    expect(hit).toEqual({ at: at.toISOString() });
   });
 
   it("get() reports a miss as undefined", async () => {

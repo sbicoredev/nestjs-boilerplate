@@ -35,8 +35,8 @@ A few details:
 
 Two kinds of error carry extra top-level members:
 
-- **Validation failures** are **422**, not Nest's default 400. They have `code: VALIDATION_ERROR` and the title "Validation Failed", and add `errors`: a map from dotted property path to a list of messages, for example `{ "title": ["title must not be empty"] }`.
-- **Failed health checks** are **503** and add `checks`, the per-indicator result such as `{ "database": { "status": "down", ... } }`, so a caller can tell which dependency failed.
+- **Validation failures** are **422**, not Nest's default 400. The global `ValidationPipe` throws a `ValidationException` (`src/common/error/validation.exception.ts`), and the filter recognises validation failures by that type. A `UnprocessableEntityException` you throw yourself is an ordinary 422 with code `HTTP_ERROR`. They have `code: VALIDATION_ERROR` and the title "Validation Failed", and add `errors`: a map from dotted property path to a list of messages, for example `{ "title": ["title must not be empty"] }`.
+- **Failed health checks** are **503**: a `ServiceUnavailableException` that carries a Terminus result. Any other `ServiceUnavailableException` keeps its own message and code `HTTP_ERROR`. They add `checks`, the per-indicator result such as `{ "database": { "status": "down", ... } }`, so a caller can tell which dependency failed.
 
 ## One filter handles everything
 

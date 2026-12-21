@@ -38,6 +38,10 @@ export const authErrors = {
     code: authErrorCodes.invalidActionToken,
     message: "The token is invalid, expired or has already been used",
   }),
+  emailTaken: (): DomainError => ({
+    code: authErrorCodes.emailTaken,
+    message: "An account with this email address already exists",
+  }),
   forbidden: (): DomainError => ({
     code: authErrorCodes.forbidden,
     message: "You do not have permission to perform this action",

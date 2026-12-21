@@ -66,6 +66,13 @@ describe("HealthController (e2e)", () => {
           memory_rss: expect.objectContaining({ status: "up" }),
           database: expect.objectContaining({ status: "up" }),
           "redis-ratelimit": expect.objectContaining({ status: "up" }),
+          "queue-email": {
+            status: "up",
+            waiting: expect.any(Number),
+            active: expect.any(Number),
+            delayed: expect.any(Number),
+            failed: expect.any(Number),
+          },
         },
       });
     });

@@ -43,7 +43,7 @@ export function validatedConfig<Config extends object>(
   if (errors.length > 0) {
     const errorPrefix =
       options?.errorPrefix ?? "Configuration validation failed";
-    const formattedErrors = formatValidationErrors(errors);
+    const formattedErrors = formatConfigErrors(errors);
 
     throw new Error(`${errorPrefix}:\n${formattedErrors}`);
   }
@@ -52,15 +52,21 @@ export function validatedConfig<Config extends object>(
 }
 
 /**
- * Formats validation errors into a readable error message.
+ * Formats validation errors into a readable error message. Not the same as
+ * `format-validation-errors.ts`, which shapes HTTP request errors into JSON.
  *
  * @param errors - Array of validation errors
- * @returns Formatted error message string
+ * @param parentPath - Dotted path of the enclosing property, for nested errors
  */
-function formatValidationErrors(errors: ValidationError[]): string {
+function formatConfigErrors(
+  errors: ValidationError[],
+  parentPath = ""
+): string {
   return errors
     .map((error) => {
-      const propertyPath = getPropertyPath(error);
+      const propertyPath = parentPath
+        ? `${parentPath}.${error.property}`
+        : error.property;
       const constraints = error.constraints
         ? Object.entries(error.constraints)
             .map(([key, value]) => `  • ${key}: ${value}`)
@@ -68,21 +74,10 @@ function formatValidationErrors(errors: ValidationError[]): string {
         : "";
 
       const childErrors = error.children?.length
-        ? `\n${formatValidationErrors(error.children)}`
+        ? `\n${formatConfigErrors(error.children, propertyPath)}`
         : "";
 
       return `\nProperty: ${propertyPath}${constraints ? `\n${constraints}` : ""}${childErrors}`;
     })
     .join("\n");
-}
-
-/**
- * Builds the full property path for nested validation errors.
- *
- * @param error - Validation error
- * @param path - Accumulated path (for recursion)
- * @returns Full property path string
- */
-function getPropertyPath(error: ValidationError, path = ""): string {
-  return path ? `${path}.${error.property}` : error.property;
 }

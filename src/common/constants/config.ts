@@ -8,3 +8,12 @@ export const AUTH_CONFIG_TOKEN = "auth";
 export const QUEUE_CONFIG_TOKEN = "queue";
 export const OBSERVABILITY_CONFIG_TOKEN = "observability";
 export const SWAGGER_PATH = "/docs";
+
+/**
+ * Environments where unsafe defaults must not apply: a missing secret or mail
+ * server fails the boot instead of falling back to a development value.
+ */
+export const STRICT_ENVIRONMENTS: ReadonlySet<string> = new Set([
+  "production",
+  "staging",
+]);

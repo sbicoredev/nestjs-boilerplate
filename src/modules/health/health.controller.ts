@@ -6,6 +6,7 @@ import {
   HealthCheck,
   HealthCheckService,
   HealthIndicatorFunction,
+  HealthIndicatorService,
   MemoryHealthIndicator,
   TypeOrmHealthIndicator,
 } from "@nestjs/terminus";
@@ -16,6 +17,9 @@ import type { RedisClientType } from "redis";
 
 import { REDIS_RATELIMITER_CONN } from "~/common/constants/redis.js";
 import { Public } from "~/common/decorators/public.decorator.js";
+import { EmailQueue } from "~/core/email/email.queue.js";
+
+const QUEUE_CHECK_TIMEOUT_MS = 5000;
 
 // Probes must answer even when everything they report on is down: they are
 // public (no token) and never throttled (the rate limiter's Redis may be
@@ -30,6 +34,8 @@ export class HealthController {
     private readonly memoryHealthIndicator: MemoryHealthIndicator,
     private readonly databaseHealthIndicator: TypeOrmHealthIndicator,
     private readonly redisHealthIndicator: RedisHealthIndicator,
+    private readonly healthIndicatorService: HealthIndicatorService,
+    private readonly emailQueue: EmailQueue,
     @InjectRedis(REDIS_RATELIMITER_CONN)
     private readonly redisRatelimitClient: RedisClientType
   ) {}
@@ -53,12 +59,31 @@ export class HealthController {
         this.redisHealthIndicator.isHealthy("redis-ratelimit", {
           client: this.redisRatelimitClient,
         }),
+      () => this.checkEmailQueue(),
     ];
     const healthCheckResult = await this.healthCheckService.check(checkList);
     return {
       status: healthCheckResult.status,
       checks: healthCheckResult.details || {},
     };
+  }
+
+  /**
+   * BullMQ talks to Redis over its own client, which can fail on its own
+   * (every connection here shares REDIS_URL, so the rate-limit ping above
+   * already proves the server is reachable). Reports the job counts too: a
+   * growing `failed` or `waiting` is how a dead worker or a broken mail
+   * server shows up. The counts are informational and never mark it down.
+   */
+  private async checkEmailQueue() {
+    const indicator = this.healthIndicatorService.check("queue-email");
+    try {
+      return indicator.up(await this.emailQueue.counts(QUEUE_CHECK_TIMEOUT_MS));
+    } catch (error) {
+      return indicator.down({
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   @Get("readyz")

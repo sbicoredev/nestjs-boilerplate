@@ -1,8 +1,7 @@
-/** biome-ignore-all lint/correctness/noGlobalDirnameFilename: explanation */
 import path from "node:path";
 
 import { Module } from "@nestjs/common";
-import { ConfigModule, ConfigService } from "@nestjs/config";
+import type { ConfigType } from "@nestjs/config";
 import {
   AcceptLanguageResolver,
   HeaderResolver,
@@ -10,7 +9,7 @@ import {
   QueryResolver,
 } from "nestjs-i18n";
 
-import type { Configurations } from "~/common/types.js";
+import { appConfig } from "~/configs/app.config.js";
 
 @Module({
   imports: [
@@ -20,12 +19,9 @@ import type { Configurations } from "~/common/types.js";
         AcceptLanguageResolver,
         new HeaderResolver(["x-lang"]),
       ],
-      imports: [ConfigModule],
-      inject: [ConfigService],
-      useFactory: (configService: ConfigService<Configurations>) => {
-        const appConfigs = configService.getOrThrow("app", {
-          infer: true,
-        });
+      imports: [],
+      inject: [appConfig.KEY],
+      useFactory: (appConfigs: ConfigType<typeof appConfig>) => {
         // Type generation writes into `src/` and the watcher re-reads the
         // JSON files; both only make sense on a developer's machine. In a
         // container `src/` does not exist (ENOENT on every boot).

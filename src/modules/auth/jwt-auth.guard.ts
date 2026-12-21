@@ -17,6 +17,7 @@ const BEARER_PREFIX = "Bearer ";
 /**
  * Global guard: every HTTP route needs a valid access token unless it is
  * decorated with @Public(). On success `request.user` is populated.
+ * Non-HTTP contexts (WebSocket, RPC) are denied.
  *
  * The identity comes straight from the signed token claims (no database
  * lookup per request), so a deleted user or a changed role takes effect when
@@ -30,8 +31,11 @@ export class JwtAuthGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
+    // Only HTTP authentication exists. A gateway or RPC handler added later
+    // must not become an unauthenticated entry point by default: it is denied
+    // until it gets a guard for its own transport.
     if (context.getType() !== "http") {
-      return true;
+      return false;
     }
     const isPublic = this.reflector.getAllAndOverride<boolean | undefined>(
       IS_PUBLIC_METADATA,

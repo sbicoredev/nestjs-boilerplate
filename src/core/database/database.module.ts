@@ -1,8 +1,8 @@
 import { Module } from "@nestjs/common";
 import { TypeOrmModule, type TypeOrmModuleOptions } from "@nestjs/typeorm";
 
-import type { Configurations } from "~/common/types.js";
 import { appConfig } from "~/configs/app.config.js";
+import type { Configurations } from "~/configs/configurations.js";
 import { databaseConfig } from "~/configs/database.config.js";
 
 @Module({
@@ -14,7 +14,7 @@ import { databaseConfig } from "~/configs/database.config.js";
         appConfigs: Configurations["app"]
       ) =>
         ({
-          type: databaseConfigs.type,
+          type: "postgres",
           url: databaseConfigs.url,
           connectTimeoutMS: databaseConfigs.connectTimeout * 1000,
           poolSize: databaseConfigs.maxConnections,

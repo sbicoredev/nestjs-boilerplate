@@ -50,7 +50,7 @@ The reference feature. Every route is scoped to the signed-in user, and another 
 
 ## Pagination
 
-List endpoints take `PaginationQueryDto`: `page` (default 1), `limit` (default 20, at most 100), `sort` and `order` (`asc` or `desc`, default `desc`). Each resource whitelists its own `sort` fields. They return `{ data, meta }`.
+List endpoints take `PaginationQueryDto`: `page` (default 1, at most 10,000), `limit` (default 20, at most 100) and `order` (`asc` or `desc`, default `desc`). Each resource declares and whitelists its own `sort` field. Rows that tie on it are ordered by `id`. They return `{ data, meta }`.
 
 ## Probes
 

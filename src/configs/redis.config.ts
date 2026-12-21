@@ -10,6 +10,7 @@ import {
 } from "class-validator";
 
 import { REDIS_CONFIG_TOKEN } from "~/common/constants/config.js";
+import { assertValidRedisUrl } from "~/common/utils/redis-url.js";
 import { validatedConfig } from "~/common/utils/validate-config.js";
 
 export class RedisConfig {
@@ -27,6 +28,15 @@ export class RedisConfig {
   connectTimeout: number = 10;
 }
 
-export const redisConfig = registerAs<RedisConfig>(REDIS_CONFIG_TOKEN, () =>
-  validatedConfig(process.env, RedisConfig)
-);
+export const redisConfig = registerAs<RedisConfig>(REDIS_CONFIG_TOKEN, () => {
+  const config = validatedConfig(process.env, RedisConfig);
+  try {
+    assertValidRedisUrl(config.url);
+  } catch (error) {
+    throw new Error(
+      `Configuration validation failed:\n${error instanceof Error ? error.message : String(error)}`,
+      { cause: error }
+    );
+  }
+  return config;
+});

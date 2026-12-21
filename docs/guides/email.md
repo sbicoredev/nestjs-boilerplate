@@ -42,8 +42,10 @@ Set `EMAIL_PROVIDER` (`src/configs/email.config.ts`). It is resolved to a Nodema
 
 | Provider         | How it works                                                                                                                   |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `smtp` (default) | Uses `SMTP_URL` directly. Locally that is Mailpit, so nothing is really delivered                                              |
+| `smtp` (default) | Uses `SMTP_URL`. Locally that is Mailpit, so nothing is really delivered. Required in production and staging                   |
 | `sendgrid`       | Goes through SendGrid's SMTP relay (`smtp.sendgrid.net:465`), authenticated with `SENDGRID_API_KEY`. No SendGrid SDK is needed |
+
+Both providers get explicit timeouts: `SMTP_CONNECT_TIMEOUT` for the connection and greeting, and `SMTP_SOCKET_TIMEOUT` for an idle connected socket. Nodemailer's own defaults are 2 and 10 minutes, long enough for an unreachable mail server to tie up every worker slot.
 
 `SENDGRID_API_KEY` is required when the provider is `sendgrid`. In production, also set `EMAIL_FROM_ADDRESS`, `EMAIL_FROM_NAME` and `FRONTEND_URL`, since the links in emails point there.
 

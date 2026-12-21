@@ -13,7 +13,7 @@ Every refresh **rotates** the token: the one you present is retired and you get 
 
 ## Every route is private by default
 
-`AuthModule` registers `JwtAuthGuard` and `RolesGuard` as global guards, in that order. The rate-limit guard is registered earlier, in `CoreModule`. For every request the order is therefore **throttler, JWT, roles**.
+`AuthModule` registers `JwtAuthGuard` and `RolesGuard` as global guards, in that order. The rate-limit guard is registered earlier, in `CoreModule`. For every request the order is therefore **throttler, JWT, roles**. Both guards only handle HTTP. Any other context (WebSocket, RPC) is denied, so a gateway added later is closed until it gets a guard for its own transport.
 
 A route is open only if it carries `@Public()`:
 
@@ -36,17 +36,17 @@ The health controller is `@Public()` and `@SkipThrottle()`, so probes work witho
 
 All of these sit under `/api/auth`. The credential endpoints are limited to 10 requests per minute per client IP and route, on top of the global limit. See the [endpoint table](../reference/routes.md#auth) for status codes and bodies.
 
-| Endpoint                         | What it does                                                                                        |
-| -------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `POST /auth/register`            | Creates the account and queues a verification email. Answers 409 `auth.email_taken` for a duplicate |
-| `POST /auth/login`               | Returns the token pair and the user. A wrong password and an unknown email give the same 401        |
-| `POST /auth/refresh`             | Rotates the refresh token and returns a new pair                                                    |
-| `POST /auth/logout`              | Revokes the session. Idempotent, and never reveals whether the token was valid                      |
-| `GET /auth/me`                   | The signed-in user                                                                                  |
-| `POST /auth/verify-email`        | Marks the address verified using the token from the emailed link                                    |
-| `POST /auth/resend-verification` | Sends a new link. Does nothing if the address is already verified                                   |
-| `POST /auth/forgot-password`     | Always answers 202, whether or not the address has an account                                       |
-| `POST /auth/reset-password`      | Sets a new password and revokes every session of that user                                          |
+| Endpoint                         | What it does                                                                                                                                  |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /auth/register`            | Creates the account and queues a verification email. Answers 409 `auth.email_taken` for a duplicate                                           |
+| `POST /auth/login`               | Returns the token pair and the user. A wrong password and an unknown email give the same 401                                                  |
+| `POST /auth/refresh`             | Rotates the refresh token and returns a new pair                                                                                              |
+| `POST /auth/logout`              | Revokes the session. Idempotent, and never reveals whether the token was valid                                                                |
+| `GET /auth/me`                   | The signed-in user                                                                                                                            |
+| `POST /auth/verify-email`        | Marks the address verified using the token from the emailed link                                                                              |
+| `POST /auth/resend-verification` | Sends a new link. Does nothing if the address is already verified                                                                             |
+| `POST /auth/forgot-password`     | Always answers 202, in about the same time, whether or not the address has an account. The token and the email are handled after the response |
+| `POST /auth/reset-password`      | Sets a new password and revokes every session of that user                                                                                    |
 
 Admin-only routes (`@Roles("admin")`) are `GET /users`, `GET /users/:id` and `DELETE /users/:id`. Deleting is a soft delete, and an admin can't delete themselves.
 

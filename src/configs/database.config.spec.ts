@@ -33,6 +33,24 @@ describe("DatabaseConfig", () => {
     expect(config.enableSSL).toBe(false);
   });
 
+  it("accepts 0/1/yes/no spellings of the TLS flags", () => {
+    const config = validatedConfig(
+      { ...baseEnv, DB_ENABLE_SSL: "1", DB_SSL_REJECT_UNAUTHORIZED: "no" },
+      DatabaseConfig
+    );
+    expect(config.enableSSL).toBe(true);
+    expect(config.sslRejectUnauthorized).toBe(false);
+  });
+
+  it.each(["DB_ENABLE_SSL", "DB_SSL_REJECT_UNAUTHORIZED"])(
+    "fails to boot on an unrecognised %s instead of silently turning TLS off",
+    (name) => {
+      expect(() =>
+        validatedConfig({ ...baseEnv, [name]: "flase" }, DatabaseConfig)
+      ).toThrow(CONFIG_VALIDATION_FAILED);
+    }
+  );
+
   it("rejects DB_CONNECT_TIMEOUT above the allowed maximum", () => {
     expect(() =>
       validatedConfig(

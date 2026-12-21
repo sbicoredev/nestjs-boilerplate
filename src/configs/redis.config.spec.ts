@@ -1,10 +1,10 @@
 import "reflect-metadata";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { validatedConfig } from "~/common/utils/validate-config.js";
 
-import { RedisConfig } from "./redis.config.js";
+import { RedisConfig, redisConfig } from "./redis.config.js";
 
 const CONFIG_VALIDATION_FAILED = /Configuration validation failed/u;
 
@@ -46,5 +46,26 @@ describe("RedisConfig", () => {
     expect(() => validatedConfig({ REDIS_URL: "" }, RedisConfig)).toThrow(
       CONFIG_VALIDATION_FAILED
     );
+  });
+
+  describe("redisConfig (loaded at boot)", () => {
+    const original = process.env.REDIS_URL;
+
+    afterEach(() => {
+      process.env.REDIS_URL = original;
+    });
+
+    it.each(["http://localhost:6379", "not a url", "redis://h:6379?x=1"])(
+      "stops the boot on an unusable REDIS_URL: %s",
+      (url) => {
+        process.env.REDIS_URL = url;
+        expect(() => redisConfig()).toThrow(CONFIG_VALIDATION_FAILED);
+      }
+    );
+
+    it("accepts a usable REDIS_URL", () => {
+      process.env.REDIS_URL = "redis://localhost:6379/";
+      expect(() => redisConfig()).not.toThrow();
+    });
   });
 });

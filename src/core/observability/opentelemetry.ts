@@ -19,6 +19,8 @@ import { PeriodicExportingMetricReader } from "@opentelemetry/sdk-metrics";
 import { NodeSDK } from "@opentelemetry/sdk-node";
 import { BatchSpanProcessor } from "@opentelemetry/sdk-trace";
 
+import { readBooleanEnv } from "~/common/utils/parse-boolean.js";
+
 import { CorrelationIdPropagator } from "./context/correlation-id.propagator.js";
 import {
   applyTelemetryEnvDefaults,
@@ -68,8 +70,7 @@ if (
   );
 }
 
-const metricsEnabled =
-  (env.METRICS_ENABLED ?? "true").toLowerCase() !== "false";
+const metricsEnabled = readBooleanEnv(env, "METRICS_ENABLED", true);
 
 /**
  * Pull-based metrics for Prometheus. The exporter is a metric reader of the

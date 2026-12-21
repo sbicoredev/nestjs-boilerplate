@@ -1,13 +1,13 @@
 import {
   ClassSerializerInterceptor,
   Module,
-  UnprocessableEntityException,
   ValidationPipe,
 } from "@nestjs/common";
 import { APP_FILTER, APP_INTERCEPTOR, APP_PIPE } from "@nestjs/core";
 
 import { AppController } from "./app.controller.js";
 import { AppService } from "./app.service.js";
+import { ValidationException } from "./common/error/validation.exception.js";
 import { HttpCacheInterceptor } from "./core/cache/http-cache.interceptor.js";
 import { CoreModule } from "./core/core.module.js";
 import { GlobalExceptionFilter } from "./core/filters/global-exception.filter.js";
@@ -25,8 +25,7 @@ import { UsersModule } from "./modules/users/users.module.js";
       provide: APP_PIPE,
       useFactory: () =>
         new ValidationPipe({
-          exceptionFactory: (errors) =>
-            new UnprocessableEntityException(errors),
+          exceptionFactory: (errors) => new ValidationException(errors),
           whitelist: true,
           transform: true,
           forbidUnknownValues: false,

@@ -44,7 +44,7 @@ src/modules/<feature>/
 
 - Private by default. Every route needs a valid access token unless it is `@Public()`. Restrict with `@Roles("admin")` and read the caller with `@CurrentUser()`. See [Authentication](../architecture/authentication.md).
 - Owner scoping. Service methods take the owner id and only query that owner's rows. Someone else's record answers 404, the same as a missing one.
-- Pagination. List endpoints take `PaginationQueryDto` (page, limit up to 100, sort, order) and return `Paginated<T>` (`{ data, meta }`) built with `paginate()`. Document it with `@ApiPaginatedResponse()` from `src/common/dtos`, and whitelist the sortable columns.
+- Pagination. List endpoints take `PaginationQueryDto` (page up to 10,000, limit up to 100, order) and return `Paginated<T>` (`{ data, meta }`) built with `paginate()`. Document it with `@ApiPaginatedResponse()` from `src/common/dtos`. The base class has no `sort`: declare your own with `@IsIn([...allowed columns])`, and pass the query to `paginationOrder()` for `order`, which adds an `id` tiebreaker so pages stay stable. A DTO without `sort` doesn't compile there.
 - Entities extend `BaseEntity` and declare an explicit `type` on every column.
 - Soft delete with `softDelete` or `softRemove`. Reads exclude deleted rows by default.
 - Domain errors live in a small `<feature>-errors.ts` with stable `code` values.

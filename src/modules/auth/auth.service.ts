@@ -117,29 +117,28 @@ export class AuthService {
   }
 
   /**
-   * Always resolves the same way whether or not the address has an account,
-   * so the endpoint can't be used to discover registered emails.
+   * Answers the same way, and in about the same time, whether or not the
+   * address has an account, so the endpoint can't be used to discover
+   * registered emails.
+   *
+   * The lookup is the only work done before returning. Issuing the token
+   * (a transaction) and queueing the email (Redis) happen afterwards and are
+   * deliberately not awaited: awaiting them would make a known address visibly
+   * slower than an unknown one. A failure there is logged, and the user simply
+   * requests another link.
    */
   async forgotPassword(email: string): Promise<void> {
     const user = await this.usersService.findByEmail(email);
     if (!user) {
       return;
     }
-    const token = await this.oneTimeTokens.issue(
-      user.id,
-      "password_reset",
-      this.config.passwordResetTtl
-    );
-    await this.emailQueue.enqueue({
-      to: user.email,
-      subject: `Reset your ${this.appConfigs.name} password`,
-      template: "reset-password",
-      context: {
-        name: user.name,
-        appName: this.appConfigs.name,
-        actionUrl: `${this.config.frontendUrl}/reset-password?token=${token}`,
-        expiresIn: formatDuration(this.config.passwordResetTtl),
-      },
+    this.sendPasswordResetEmail(user).catch((error: unknown) => {
+      this.logger.error(
+        `Password reset email for user ${user.id} failed: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+        error instanceof Error ? error.stack : undefined
+      );
     });
   }
 
@@ -157,6 +156,30 @@ export class AuthService {
     );
     // Anyone holding a session from before the reset is signed out.
     await this.tokenService.revokeAllForUser(consumed.userId);
+  }
+
+  private async sendPasswordResetEmail(user: User): Promise<void> {
+    const token = await this.oneTimeTokens.issue(
+      user.id,
+      "password_reset",
+      this.config.passwordResetTtl
+    );
+    const queued = await this.emailQueue.enqueue({
+      to: user.email,
+      subject: `Reset your ${this.appConfigs.name} password`,
+      template: "reset-password",
+      context: {
+        name: user.name,
+        appName: this.appConfigs.name,
+        actionUrl: `${this.config.frontendUrl}/reset-password?token=${token}`,
+        expiresIn: formatDuration(this.config.passwordResetTtl),
+      },
+    });
+    if (!queued) {
+      this.logger.warn(
+        `Password reset email for user ${user.id} was not queued; the user can request another`
+      );
+    }
   }
 
   private async sendVerificationEmail(user: User): Promise<void> {

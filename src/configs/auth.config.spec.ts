@@ -1,5 +1,7 @@
 import "reflect-metadata";
 
+import { readFileSync } from "node:fs";
+
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { validatedConfig } from "~/common/utils/validate-config.js";
@@ -11,6 +13,7 @@ const ACCESS = "a".repeat(40);
 const REFRESH = "b".repeat(40);
 const MUST_DIFFER = /must be different/u;
 const PLACEHOLDER_ERROR = /JWT_ACCESS_SECRET.*placeholder/u;
+const PUBLISHED_ERROR = /JWT_ACCESS_SECRET.*published/u;
 const baseEnv = { JWT_ACCESS_SECRET: ACCESS, JWT_REFRESH_SECRET: REFRESH };
 
 describe("AuthConfig", () => {
@@ -95,6 +98,15 @@ describe("authConfig (registerAs factory)", () => {
     }
   );
 
+  it.each(["pCkrH7t2ozJ3R0YlJH6eCnFyiqmgEHm9G1tiwKMWVLcToLJbx1ibD4I/ckLCjrt6"])(
+    "rejects the secret once shipped in .env.example in production",
+    (secret) => {
+      process.env.NODE_ENV = "production";
+      process.env.JWT_ACCESS_SECRET = secret;
+      expect(() => authConfig()).toThrow(PUBLISHED_ERROR);
+    }
+  );
+
   it("tolerates placeholder secrets in development and test", () => {
     process.env.JWT_ACCESS_SECRET = "change-me-access-secret-at-least-32-chars";
     expect(() => authConfig()).not.toThrow();
@@ -106,4 +118,20 @@ describe("authConfig (registerAs factory)", () => {
     process.env.NODE_ENV = "production";
     expect(() => authConfig()).not.toThrow();
   });
+});
+
+describe(".env.example", () => {
+  // `make setup` copies this file verbatim, so whatever secrets it holds are
+  // what a careless deployment ends up using. They must be placeholders that
+  // the production guard refuses.
+  const example = readFileSync(".env.example", "utf8");
+
+  it.each(["JWT_ACCESS_SECRET", "JWT_REFRESH_SECRET"])(
+    "ships %s as a placeholder the production guard rejects",
+    (key) => {
+      const value = new RegExp(`^${key}=(\\S+)`, "mu").exec(example)?.[1];
+      expect(value).toBeDefined();
+      expect(value?.toLowerCase()).toContain("change-me");
+    }
+  );
 });

@@ -14,5 +14,5 @@ export class ListUsersQueryDto extends PaginationQueryDto {
   @ApiPropertyOptional({ enum: USER_SORT_FIELDS, default: "createdAt" })
   @IsIn(USER_SORT_FIELDS)
   @IsOptional()
-  override sort: (typeof USER_SORT_FIELDS)[number] = "createdAt";
+  sort: (typeof USER_SORT_FIELDS)[number] = "createdAt";
 }
